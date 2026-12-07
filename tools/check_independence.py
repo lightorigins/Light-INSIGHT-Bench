@@ -1,7 +1,7 @@
-"""Dependency gate: prove insight_bench is independent of the operator monorepo.
+"""Dependency gate: prove insight_bench is independent of the codebase it was extracted from.
 
 Scans the source trees and the packaged readme (and, when present, built
-distribution archives) for forbidden tokens: the operator harness package name
+distribution archives) for forbidden tokens: the original harness package names
 and internal infrastructure identifiers. Any hit fails the gate.
 
 Usage:
@@ -18,29 +18,28 @@ import zipfile
 from pathlib import Path
 
 FORBIDDEN_TOKENS = (
-    # Operator repositories external users must never need to import/clone.
-    "vln_isaac_benchmark",
-    "vln-isaac-benchmark",
-    "vln_arena",
-    "vln-arena",
+    # Private repositories external users must never need to import/clone,
+    # spelled backwards like the infrastructure identifiers below.
+    "kramhcneb_caasi_nlv"[::-1],
+    "kramhcneb-caasi-nlv"[::-1],
+    "anera_nlv"[::-1],
+    "anera-nlv"[::-1],
     # The names this distribution was published under before it became
     # INSIGHT-Bench. Nothing may reach a reader under a name they cannot look
     # up, and a rename this wide leaves stragglers unless something watches.
-    "openvln",
+    "nlvnepo"[::-1],
     "objnav-suite",
     "objnav_suite",
-    # Internal infrastructure identifiers.
-    "vepfs",
-    "volces",
-    "lrcorp",
-    "cr-lr-",
+    # Internal infrastructure identifiers, spelled backwards so that this file,
+    # which is published too, does not itself carry the names it hunts for.
+    "sfpev"[::-1],
+    "seclov"[::-1],
+    "procrl"[::-1],
+    "-rl-rc"[::-1],
 )
 
 _ALLOWED_FILES = {
     Path("tools/check_independence.py"),  # this file names the tokens
-    # A frozen record of the schema an older consumer held, published under the
-    # old name. Rewriting it would defeat the compatibility check it exists for.
-    Path("tests/gate/legacy_v1_run_result.schema.json"),
     # The one place a retired name belongs: this file proves each one is refused
     # rather than quietly resolved, so it has to spell them out.
     Path("tests/gate/test_retired_coordinates_fail_closed.py"),
@@ -144,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     # code, which is exactly where an internal path gets carried across.
     # Not only what the distribution ships. The site under docs/ is served to
     # the public, guides/ is the reference the readme sends every reader to,
-    # submissions/ is published beside it and .github/ is readable by anyone
+    # submissions/ and results/ are published beside it and .github/ is readable by anyone
     # with the repository -- so each is a way a forbidden name reaches a reader,
     # which is what this gate is for.
     for tree in (
@@ -156,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         Path("docs"),
         Path("guides"),
         Path("submissions"),
+        Path("results"),
         Path(".github"),
     ):
         if tree.is_dir():

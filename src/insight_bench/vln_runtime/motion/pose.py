@@ -1,6 +1,6 @@
 """Simulator-neutral camera pose primitives.
 
-Extracted verbatim from the operator harness's camera-walk backend so that the
+Extracted verbatim from the original harness's camera-walk backend so that the
 pure motion/scoring layers no longer import a module that also hosts simulator
 code. The yaw convention is radians, counter-clockwise, normalized to
 ``(-pi, pi]`` by ``normalize_yaw``.

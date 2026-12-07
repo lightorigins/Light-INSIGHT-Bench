@@ -63,5 +63,5 @@ python -m build && python tools/check_independence.py --dist
 `policies/` is checked separately, against its own floor:
 
 ```bash
-uv run --python 3.8 python -m compileall -q policies/
+uv run --no-project --python 3.8 python -m compileall -q policies/
 ```

@@ -1,0 +1,225 @@
+{
+  "benchmark": "INSIGHT-Bench",
+  "version": "v2",
+  "current": true,
+  "coordinate": "insight-bench-v2@1.0.0",
+  "episodes": 1026,
+  "scenes": 208,
+  "metric": "success rate (%)",
+  "cell_digits": 0,
+  "reference": "LightNav-0.5",
+  "note": "Success rate over all 1,026 episodes, grouped by instruction type and by scene class, with SPL and terminal NE.",
+  "updated": "2026-12-03",
+  "instruction_types": [
+    "Base",
+    "Direction",
+    "Relation",
+    "Extremum",
+    "Ordinal"
+  ],
+  "scene_classes": [
+    "Apartment",
+    "House",
+    "Commercial",
+    "Institution",
+    "Outdoor"
+  ],
+  "rows": [
+    {
+      "method": "LightNav-0.5",
+      "code": "https://github.com/lightorigins/LightNav-0.5",
+      "adapter": "policies/lightnav05",
+      "weights": "https://huggingface.co/LightOriginsHQ/LightNav-0.5",
+      "torch": null,
+      "python": null,
+      "provenance": "published",
+      "instruction": {
+        "Base": 65.0,
+        "Direction": 84.0,
+        "Relation": 67.0,
+        "Extremum": 67.0,
+        "Ordinal": 62.0
+      },
+      "scene": {
+        "Apartment": 79.0,
+        "House": 76.0,
+        "Commercial": 65.0,
+        "Institution": 58.0,
+        "Outdoor": 68.0
+      },
+      "avg": 69.6,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.689,
+      "ne_m": 2.49,
+      "rank": 1
+    },
+    {
+      "method": "LightNav-0",
+      "code": "https://github.com/lightorigins/LightNav-0",
+      "adapter": "policies/lightnav0",
+      "weights": "https://huggingface.co/LightOriginsHQ/LightNav-0",
+      "torch": null,
+      "python": null,
+      "provenance": "published",
+      "instruction": {
+        "Base": 56.0,
+        "Direction": 73.0,
+        "Relation": 57.0,
+        "Extremum": 50.0,
+        "Ordinal": 53.0
+      },
+      "scene": {
+        "Apartment": 71.0,
+        "House": 69.0,
+        "Commercial": 51.0,
+        "Institution": 51.0,
+        "Outdoor": 48.0
+      },
+      "avg": 58.4,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.565,
+      "ne_m": 3.01,
+      "rank": 2
+    },
+    {
+      "method": "SimpleVLN",
+      "code": null,
+      "adapter": "coming-soon",
+      "weights": null,
+      "torch": null,
+      "python": null,
+      "provenance": "published",
+      "instruction": {
+        "Base": 60.0,
+        "Direction": 52.0,
+        "Relation": 54.0,
+        "Extremum": 38.0,
+        "Ordinal": 36.0
+      },
+      "scene": {
+        "Apartment": 53.0,
+        "House": 52.0,
+        "Commercial": 47.0,
+        "Institution": 39.0,
+        "Outdoor": 50.0
+      },
+      "avg": 48.3,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.459,
+      "ne_m": 2.84,
+      "rank": 3
+    },
+    {
+      "method": "NavGPT-3 (four views)",
+      "code": null,
+      "adapter": "coming-soon",
+      "weights": null,
+      "torch": null,
+      "python": null,
+      "provenance": "published",
+      "instruction": {
+        "Base": 48.0,
+        "Direction": 39.0,
+        "Relation": 29.0,
+        "Extremum": 27.0,
+        "Ordinal": 26.0
+      },
+      "scene": {
+        "Apartment": 47.0,
+        "House": 36.0,
+        "Commercial": 37.0,
+        "Institution": 25.0,
+        "Outdoor": 24.0
+      },
+      "avg": 31.7,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.329,
+      "ne_m": 3.69,
+      "rank": 4
+    },
+    {
+      "method": "JanusVLN",
+      "code": "https://github.com/MIV-XJTU/JanusVLN",
+      "adapter": "policies/janusvln",
+      "weights": "https://modelscope.cn/models/misstl/JanusVLN_Extra",
+      "torch": "2.5.0",
+      "python": "3.9",
+      "provenance": "published",
+      "instruction": {
+        "Base": 29.0,
+        "Direction": 29.0,
+        "Relation": 31.0,
+        "Extremum": 23.0,
+        "Ordinal": 27.0
+      },
+      "scene": {
+        "Apartment": 38.0,
+        "House": 38.0,
+        "Commercial": 29.0,
+        "Institution": 17.0,
+        "Outdoor": 16.0
+      },
+      "avg": 27.7,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.256,
+      "ne_m": 4.82,
+      "rank": 5
+    },
+    {
+      "method": "Uni-NaVid",
+      "code": "https://github.com/jzhzhang/Uni-NaVid",
+      "adapter": "policies/uni_navid",
+      "weights": "https://huggingface.co/Jzzhang/Uni-NaVid",
+      "torch": "2.0.1",
+      "python": "3.10",
+      "provenance": "published",
+      "instruction": {
+        "Base": 33.0,
+        "Direction": 30.0,
+        "Relation": 21.0,
+        "Extremum": 21.0,
+        "Ordinal": 15.0
+      },
+      "scene": {
+        "Apartment": 39.0,
+        "House": 31.0,
+        "Commercial": 24.0,
+        "Institution": 15.0,
+        "Outdoor": 13.0
+      },
+      "avg": 25.0,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.217,
+      "ne_m": 4.78,
+      "rank": 6
+    },
+    {
+      "method": "InternVLA-N1",
+      "code": "https://github.com/InternRobotics/InternNav",
+      "adapter": "policies/internvla_n1",
+      "weights": "https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN",
+      "torch": "2.6.0",
+      "python": "3.9",
+      "provenance": "published",
+      "instruction": {
+        "Base": 17.0,
+        "Direction": 14.0,
+        "Relation": 16.0,
+        "Extremum": 9.0,
+        "Ordinal": 13.0
+      },
+      "scene": {
+        "Apartment": 21.0,
+        "House": 22.0,
+        "Commercial": 15.0,
+        "Institution": 6.0,
+        "Outdoor": 5.0
+      },
+      "avg": 13.7,
+      "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+      "spl": 0.132,
+      "ne_m": 5.06,
+      "rank": 7
+    }
+  ]
+}

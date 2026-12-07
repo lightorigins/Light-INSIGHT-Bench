@@ -46,7 +46,7 @@ class RunContext:
     at. ``episode_dataset`` is the published episode file they downloaded, ``scene_root`` the
     directory their converted scene assets live under, and ``policy_url`` the HTTP policy server
     they are running. All three are *data* -- a filesystem path and a URL -- never a module path
-    or an object to import, so they stay inside the execution boundary in CLAUDE.md (ADR 0009).
+    or an object to import, so they stay inside the execution boundary in CLAUDE.md.
 
     ``max_episodes`` truncates the run for smoke-testing a setup. It makes the result cover
     part of the suite, which is why the runner labels it in the run's own adapter metadata
@@ -64,6 +64,12 @@ class RunContext:
     refused unless the run is configured identically to the one that wrote them,
     because resuming across a different model or dataset would blend two
     measurements into one number.
+
+    ``shard`` is ``(index, count)``, 1-based: run only the index-th of ``count``
+    disjoint parts of the suite, so ``count`` cards can share one run. Every
+    shard writes into the same ``artifact_dir``; once they have all finished,
+    one ``resume`` run over that directory adopts every scored episode, runs
+    whatever a shard left unscored, and returns the full result.
     """
 
     artifact_dir: Path | None = None
@@ -74,6 +80,7 @@ class RunContext:
     max_episodes: int | None = None
     vis: VisOptions | None = None
     resume: bool = False
+    shard: tuple[int, int] | None = None
 
 
 class Runner(Protocol):

@@ -88,7 +88,7 @@ the server itself reads:
 ## Running one
 
 ```bash
-python -m insight_policy --policy policies/navid \
+PYTHONPATH=policies python -m insight_policy --policy policies/navid \
     --model-path /weights/navid-7b-r2r-rxr \
     --opt upstream_repo=/code/NaVid-VLN-CE \
     --opt vit_path=/weights/eva_vit_g.pth
@@ -103,7 +103,7 @@ Start from `policies/template` — it is a working (if unambitious) policy that
 walks forward forever, with the parts to replace marked. Confirm the benchmark
 talks to it, then drop your model in.
 
-Next to it are `lightnav0` and the six open-source baselines it is compared
+Next to it are `lightnav05`, `lightnav0` and the six open-source baselines it is compared
 against — `navid`, `uni_navid`, `streamvln`, `internvla_n1`, `janusvln`, and
 `embodied_navigator`, which the LightNav-0 paper and the leaderboard call
 **TAMP-Nav**. Each carries its own upstream constants as defaults, and each

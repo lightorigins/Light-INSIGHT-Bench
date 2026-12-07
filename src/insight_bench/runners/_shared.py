@@ -414,7 +414,7 @@ def run_scored_episode(
         )
     # Persist the rollout before scoring it. The trace is the per-episode evidence -- poses,
     # canonical orientations, the observation contract, what the terrain query did -- and none of
-    # that survives into RunResult, which carries metrics and a summary by design (ADR 0005: no
+    # that survives into RunResult, which carries metrics and a summary by design (no
     # opaque metadata blobs). Written first so a scoring failure still leaves the evidence behind,
     # which is exactly the run you most want to look at.
     if artifact_dir is not None:

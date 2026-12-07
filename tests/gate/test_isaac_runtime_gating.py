@@ -209,7 +209,7 @@ def test_a_docker_run_publishes_without_an_image_digest(monkeypatch) -> None:
     assert attestation.runtime_kind == "docker"
     assert attestation.os == "linux"
     # No digest exists to lock to (the image embeds Isaac Sim): recorded
-    # honestly, and no longer what decides publication (ADR 0008).
+    # honestly, and no longer what decides publication.
     assert attestation.image_digest is None
     assert attestation.digest_locked is False
     assert attestation.driver_version == "580.65.06"
@@ -240,7 +240,7 @@ def test_a_run_whose_driver_could_not_be_read_does_not_publish(monkeypatch) -> N
 
 
 def test_a_docker_run_with_no_readable_driver_does_not_publish_either(monkeypatch) -> None:
-    # The container is not what decides it (ADR 0008): Docker with an unread
+    # The container is not what decides it: Docker with an unread
     # driver is withheld for exactly the reason a native run would be.
     backend = IsaacCameraWalkBackend()
     monkeypatch.setattr("insight_bench.simulator.isaac.backend.sys.platform", "linux")

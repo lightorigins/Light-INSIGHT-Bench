@@ -18,11 +18,15 @@
 #   EVAL_DIR          this repository (default: the directory holding scripts/)
 #   DATA_DIR          benchmark data root (default: $EVAL_DIR/data), holding
 #                     insight_bench/<version>/episodes.jsonl and scenes/
-#   SUITE             benchmark coordinate (default: insight-bench-v1@1.0.0)
+#   SUITE             benchmark coordinate (default: insight-bench-v2@1.0.0)
 #   EPISODES          episode file (default: derived from DATA_DIR and SUITE)
 #   SCENE_ROOT        scene assets root (default: $DATA_DIR/scenes)
 #   RUN_DIR           output directory (default: $EVAL_DIR/runs/<model>_<timestamp>)
 #   MAX_EPISODES      stop after N episodes; a smoke run, not a submittable result
+#   SHARD             I/N runs only the I-th of N disjoint parts of the suite,
+#                     so N cards can share one RUN_DIR (give every shard the
+#                     same RUN_DIR). When all N have finished, run once more
+#                     with RESUME=1 and no SHARD to combine them
 #   RESUME            1 continues an interrupted run in RUN_DIR instead of
 #                     re-running the episodes it already scored. Needs the same
 #                     RUN_DIR, and the same model, data and seed
@@ -50,7 +54,7 @@ insight_bench_main() {
 
     MODEL_PYTHON="${MODEL_PYTHON:-${MODEL_PYTHON_DEFAULT:-}}"
     DATA_DIR="${DATA_DIR:-$EVAL_DIR/data}"
-    SUITE="${SUITE:-insight-bench-v1@1.0.0}"
+    SUITE="${SUITE:-insight-bench-v2@1.0.0}"
     PORT="${PORT:-18081}"
     VIS="${VIS:-1}"
     HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-1800}"
@@ -60,7 +64,7 @@ insight_bench_main() {
     # action tokenizer path also threw away the GPU-memory setting. Later
     # --opt wins on a repeated key, so the caller's still overrides.
     POLICY_OPTS="${POLICY_OPTS_DEFAULT:-} ${POLICY_OPTS:-}"
-    # Three baselines load their model through their own upstream package and
+    # These three baselines load their model through their own upstream package and
     # need to be told where it is. The script already knows -- it puts the same
     # path on PYTHONPATH -- so passing it saves a reader from a required option
     # that no recipe mentioned and that failed seconds into a run, with the GPU
@@ -86,7 +90,7 @@ insight_bench_main() {
             ;;
     esac
 
-    # insight-bench-v1@1.0.0 -> insight_bench/v1/episodes.jsonl
+    # insight-bench-v2@1.0.0 -> insight_bench/v2/episodes.jsonl
     local suite_id="${SUITE%@*}"
     local suite_version="${suite_id##*-}"
     local suite_name="${suite_id%-*}"
@@ -114,16 +118,25 @@ insight_bench_main() {
     # shellcheck disable=SC2206  # POLICY_OPTS is a deliberate word-split list
     [ -n "$POLICY_OPTS" ] && model_cmd+=($POLICY_OPTS)
 
+    # Shards share RUN_DIR, so each keeps its own result and logs beside the
+    # others: run-result.shard-2-of-8.json, policy.shard-2-of-8.log, ...
+    local part=""
+    [ -n "${SHARD:-}" ] && part=".shard-${SHARD/\//-of-}"
+    RESULT="$RUN_DIR/run-result$part.json"
+    POLICY_LOG="$RUN_DIR/policy$part.log"
+    RUN_LOG="$RUN_DIR/run$part.log"
+
     local run_cmd=(
         "${isaac_py[@]}" run "$SUITE"
         --episodes "$EPISODES"
         --scene-root "$SCENE_ROOT"
         --policy-url "http://127.0.0.1:$PORT"
         --run-dir "$RUN_DIR"
-        --output "$RUN_DIR/run-result.json"
+        --output "$RESULT"
     )
     [ -n "${MAX_EPISODES:-}" ] && run_cmd+=(--max-episodes "$MAX_EPISODES")
     [ "${RESUME:-}" = "1" ] && run_cmd+=(--resume)
+    [ -n "${SHARD:-}" ] && run_cmd+=(--shard "$SHARD")
     [ "$VIS" = "1" ] && run_cmd+=(--vis)
 
     echo "$tag suite=$SUITE episodes=$EPISODES"
@@ -163,13 +176,13 @@ insight_bench_main() {
     # on bind, and the whole evaluation silently measures the WRONG model. That
     # is not a hypothetical: it happened, and the run looked perfectly normal.
     _insight_require_free_port
-    echo "$tag starting the model on 127.0.0.1:$PORT (log: $RUN_DIR/policy.log)"
+    echo "$tag starting the model on 127.0.0.1:$PORT (log: $POLICY_LOG)"
     (
         export PYTHONPATH="$EVAL_DIR/policies${UPSTREAM_PYTHONPATH:+:$UPSTREAM_PYTHONPATH}${PYTHONPATH:+:$PYTHONPATH}"
         export PYTHONUNBUFFERED=1
         # shellcheck disable=SC2086  # MODEL_ENV is a deliberate KEY=VALUE list
         exec env ${MODEL_ENV:-} "${model_cmd[@]}"
-    ) >"$RUN_DIR/policy.log" 2>&1 &
+    ) >"$POLICY_LOG" 2>&1 &
     INSIGHT_POLICY_PID=$!
     trap _insight_cleanup EXIT INT TERM
 
@@ -177,14 +190,14 @@ insight_bench_main() {
 
     # --- 2. the evaluation, in Isaac Lab's Python ---------------------------
     echo "$tag evaluating"
-    "${run_cmd[@]}" >"$RUN_DIR/run.log" 2>&1 || {
-        echo "$tag the run failed; last 40 lines of $RUN_DIR/run.log:" >&2
-        _insight_tail_log "$RUN_DIR/run.log" >&2
+    "${run_cmd[@]}" >"$RUN_LOG" 2>&1 || {
+        echo "$tag the run failed; last 40 lines of $RUN_LOG:" >&2
+        _insight_tail_log "$RUN_LOG" >&2
         return 1
     }
 
     # --- 3. report, page, evidence -----------------------------------------
-    "$MODEL_PYTHON" - "$RUN_DIR/run-result.json" <<'PY'
+    "$MODEL_PYTHON" - "$RESULT" <<'PY'
 import json, sys
 result = json.load(open(sys.argv[1]))
 metrics = result.get("metrics", {})
@@ -209,6 +222,13 @@ if failed and not subset:
         print(f"     ... and {len(failed) - 5} more, see run-result.json")
 PY
 
+    if [ -n "${SHARD:-}" ]; then
+        # A shard's result is one part of a run; the page and the evidence are
+        # built once, by the RESUME=1 run that combines every shard.
+        echo "$tag shard $SHARD done; when every shard has finished, run again with RESUME=1 and no SHARD"
+        return 0
+    fi
+
     if [ "$VIS" = "1" ]; then
         "${isaac_py[@]}" vis "$RUN_DIR" --no-open >"$RUN_DIR/vis.log" 2>&1 \
             && echo "$tag page   $RUN_DIR/vis.html" \
@@ -218,7 +238,7 @@ PY
     local traces=()
     while IFS= read -r trace; do traces+=(--include "$trace"); done \
         < <(find "$RUN_DIR" -name trace.json -maxdepth 2 | sort)
-    if "${isaac_py[@]}" pack "$RUN_DIR/run-result.json" "$RUN_DIR/evidence-pack" \
+    if "${isaac_py[@]}" pack "$RESULT" "$RUN_DIR/evidence-pack" \
             "${traces[@]}" >"$RUN_DIR/pack.log" 2>&1 \
         && "${isaac_py[@]}" verify "$RUN_DIR/evidence-pack" >>"$RUN_DIR/pack.log" 2>&1; then
         # Zipped from INSIDE the pack, so evidence-manifest.json sits at the
@@ -322,7 +342,7 @@ _insight_wait_healthy() {
         # can answer for a model process that already died.
         if ! kill -0 "$INSIGHT_POLICY_PID" 2>/dev/null; then
             echo "[eval] the model process exited before it was ready; last 40 lines:" >&2
-            _insight_tail_log "$RUN_DIR/policy.log" >&2
+            _insight_tail_log "$POLICY_LOG" >&2
             exit 1
         fi
         if "$MODEL_PYTHON" - "http://127.0.0.1:$PORT/health" <<'PY' 2>/dev/null
@@ -336,7 +356,7 @@ PY
         fi
         if [ "$SECONDS" -ge "$deadline" ]; then
             echo "[eval] the model did not answer within ${HEALTH_TIMEOUT}s; last 40 lines:" >&2
-            _insight_tail_log "$RUN_DIR/policy.log" >&2
+            _insight_tail_log "$POLICY_LOG" >&2
             exit 1
         fi
         sleep 5

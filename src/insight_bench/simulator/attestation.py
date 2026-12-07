@@ -1,6 +1,6 @@
 """The official-profile gate over runtime attestations.
 
-Publication policy (ADR 0008, 2026-09): a run may enter the official
+Publication policy (2026-09): a run may enter the official
 leaderboard when its attestation shows it executed on a registered
 *official* backend, on Linux -- in a container or natively -- and that its
 NVIDIA driver version was actually recorded. Windows runs and experimental

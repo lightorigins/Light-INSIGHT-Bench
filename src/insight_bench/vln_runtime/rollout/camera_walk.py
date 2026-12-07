@@ -7,7 +7,7 @@ torch or warp: the backend and the policy are protocols, so the whole loop is
 exercised in CI against fakes and the Isaac backend is the only thing that has
 to change when a simulator line changes.
 
-Deliberately *not* migrated from the operator harness: video/top-down
+Deliberately *not* migrated from the original harness: video/top-down
 rendering, frame and depth persistence, the async artifact pipeline, the
 profiler, and multi-env batching. Those are operator conveniences, and every
 one of them widens the trust and dependency surface of a public SDK.
@@ -80,6 +80,9 @@ class CameraWalkBackend(Protocol):
     def resolve_start_pose(self, pose: CameraPose) -> CameraPose:
         """Snap a start pose onto the floor, or return it unchanged."""
         ...
+
+    # last_start_snap() is read through getattr, not declared here: a backend that
+    # predates it stays a valid CameraWalkBackend and simply reports nothing.
 
     def resolve_motion(self, prev: CameraPose, candidate: CameraPose) -> CameraPose:
         """Resolve an integrated pose against scene geometry (terrain + walls)."""
@@ -222,7 +225,7 @@ def run_camera_walk_episode(
 ) -> EpisodeRollout:
     """Run one episode end to end and return its evidence.
 
-    The loop is the operator harness's, minus the artifact machinery: reset,
+    The loop is the original harness's, minus the artifact machinery: reset,
     then for each step ask the policy, decode a waypoint into a velocity
     command, integrate it, let the backend resolve it against scene geometry,
     re-render, and evaluate measures and terminations.
@@ -239,6 +242,10 @@ def run_camera_walk_episode(
     commanded_start = env.resolve_start_pose(
         CameraPose(start_x, start_y, start_z, normalize_yaw(_episode_start_yaw(episode)))
     )
+    start_snap = _start_snap_metadata(env)
+    start_snap_note = _describe_start_snap(start_snap)
+    if start_snap_note is not None and log is not None:
+        log(f"[{episode.episode_id}] {start_snap_note}")
 
     # Reset before the episode state is built, so the state can start from where the
     # camera actually landed rather than from where it was sent. The initial pose is
@@ -457,6 +464,11 @@ def run_camera_walk_episode(
             # Kept alongside the per-step field below: this one is episode-level and
             # survives even a trace whose steps were filtered or truncated.
             "initial_pose_source": initial_reading.source,
+            # How the start pose reached the floor -- or that it never did. An
+            # unresolved start leaves every later ground query referencing a height
+            # the scene has no surface at, so the episode cannot translate at all;
+            # without this the trace showed a stationary camera and no reason for it.
+            **({"start_snap": start_snap} if start_snap else {}),
             # Present only when the first frame had nothing in it, so a reader
             # can tell one bad start pose from a scene that never loaded.
             **({"first_frame_warning": blank_frame_note} if blank_frame_note else {}),
@@ -607,7 +619,7 @@ def _canonical_yaw_quat(yaw: float) -> QUAT_WXYZ:
 def capture_step_observation(env: CameraWalkBackend) -> Observation | None:
     """Capture this step's observation, exactly once, or explain why there is none.
 
-    Three outcomes, and the whole point of this function is that they are three
+    There are three outcomes, and the whole point of this function is that they are three
     and not two:
 
     * the backend has no ``capture_observation`` -> ``None``. A frame-only
@@ -668,7 +680,7 @@ def _pose_reading(observation: Observation | None, *, commanded: CameraPose) -> 
 def _pose_metadata(reading: _PoseReading, *, commanded: CameraPose) -> dict[str, Any]:
     """The provenance an acceptance run needs to believe -- or reject -- a step.
 
-    Three fields. ``pose_source`` says which surface produced the pose.
+    It has three fields. ``pose_source`` says which surface produced the pose.
     ``orientation_wxyz`` is the canonical quaternion as measured, kept because
     the step trace reconstructs its own orientation from yaw alone and would
     silently drop any pitch or roll the simulator reported. ``commanded_pose``
@@ -735,6 +747,38 @@ def _terrain_metadata(env: CameraWalkBackend) -> dict[str, Any]:
             # is a different fact and has to look different.
             return {"error": _error_detail(error)}
     return {}
+
+
+def _start_snap_metadata(env: CameraWalkBackend) -> dict[str, Any]:
+    """Report how the backend resolved the start pose, or ``{}`` if it cannot say."""
+    report = getattr(env, "last_start_snap", None)
+    if not callable(report):
+        return {}
+    try:
+        return dict(report())
+    except Exception as error:
+        return {"error": _error_detail(error)}
+
+
+def _describe_start_snap(snap: dict[str, Any]) -> str | None:
+    """One log line when the start pose did not resolve the ordinary way.
+
+    Silent on the ordinary case so a clean run stays quiet, and loud on the two that
+    a reader has to know about: a start that only resolved because the search widened
+    (the annotated height was wrong, and by how much), and one that never resolved.
+    """
+    mode = snap.get("mode")
+    if mode == "widened":
+        return (
+            "start pose was not on the floor within the step window; widened search "
+            f"moved it {snap.get('dz_m', 0.0):+.2f} m"
+        )
+    if mode == "failed":
+        return (
+            "start pose found no floor in either direction and was left at the "
+            "annotated height -- this episode cannot translate"
+        )
+    return None
 
 
 def _position_from_pose(pose: CameraPose) -> XYZ:

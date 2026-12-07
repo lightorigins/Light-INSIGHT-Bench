@@ -2,6 +2,7 @@
   "method": "JanusVLN",
   "code": "https://github.com/MIV-XJTU/JanusVLN",
   "weights": "https://modelscope.cn/models/misstl/JanusVLN_Extra",
+  "adapter": "policies/janusvln",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

@@ -1,0 +1,29 @@
+{
+  "method": "Uni-NaVid",
+  "code": "https://github.com/jzhzhang/Uni-NaVid",
+  "weights": "https://huggingface.co/Jzzhang/Uni-NaVid",
+  "adapter": "policies/uni_navid",
+  "provenance": "published",
+  "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+  "metrics": {
+    "instruction": {
+      "Base": 33.0,
+      "Direction": 30.0,
+      "Relation": 21.0,
+      "Extremum": 21.0,
+      "Ordinal": 15.0
+    },
+    "scene": {
+      "Apartment": 39.0,
+      "House": 31.0,
+      "Commercial": 24.0,
+      "Institution": 15.0,
+      "Outdoor": 13.0
+    },
+    "avg": 25.0,
+    "spl": 0.217,
+    "ne_m": 4.78
+  },
+  "torch": "2.0.1",
+  "python": "3.10"
+}

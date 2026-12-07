@@ -12,11 +12,12 @@ from insight_bench.registry import Registry
 from insight_bench.simulator.base import SIM_BACKENDS
 
 OBJNAV_V2 = "insight-bench-v1@1.0.0"
+INSIGHT_V2 = "insight-bench-v2@1.0.0"
 
 # Every coordinate that declares a simulator rig. Listing them is the point:
 # a new suite that forgets its runtime_variants fails here rather than at the
 # first attempt to promote a backend.
-SIMULATOR_COORDINATES = (OBJNAV_V2,)
+SIMULATOR_COORDINATES = (OBJNAV_V2, INSIGHT_V2)
 
 
 def test_manifest_runtime_variants_agree_with_the_code_side_descriptors() -> None:
@@ -40,12 +41,13 @@ def test_manifests_carry_no_opaque_suite_copies() -> None:
     # data must use the typed fields, never a YAML/JSON blob copy.
     registry = Registry.load()
     allowed = {
-        OBJNAV_V2: {
+        coordinate: {
             "episode_count",
             "primary_metric",
             "simulation_assets_required",
             "task_family",
-        },
+        }
+        for coordinate in SIMULATOR_COORDINATES
     }
     for coordinate, keys in allowed.items():
         manifest = registry.get(coordinate)
@@ -64,7 +66,7 @@ def test_structured_suite_facts_use_the_typed_fields() -> None:
     it is validated and machine-readable.
     """
     registry = Registry.load()
-    for coordinate in (OBJNAV_V2,):
+    for coordinate in SIMULATOR_COORDINATES:
         manifest = registry.get(coordinate)
         assert len(manifest.asset_licenses) == 4, coordinate
         assert len(manifest.runtime_variants) == len(SIM_BACKENDS), coordinate

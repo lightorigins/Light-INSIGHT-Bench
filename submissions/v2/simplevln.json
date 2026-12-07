@@ -1,0 +1,25 @@
+{
+  "method": "SimpleVLN",
+  "adapter": "coming-soon",
+  "provenance": "published",
+  "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+  "metrics": {
+    "instruction": {
+      "Base": 60.0,
+      "Direction": 52.0,
+      "Relation": 54.0,
+      "Extremum": 38.0,
+      "Ordinal": 36.0
+    },
+    "scene": {
+      "Apartment": 53.0,
+      "House": 52.0,
+      "Commercial": 47.0,
+      "Institution": 39.0,
+      "Outdoor": 50.0
+    },
+    "avg": 48.3,
+    "spl": 0.459,
+    "ne_m": 2.84
+  }
+}

@@ -96,3 +96,29 @@ footer { border-top: 1px solid var(--line); padding: 26px 0; color: var(--muted)
 .tagdemo { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 0.7rem;
   letter-spacing: 0.03em; text-transform: uppercase; border: 1px solid var(--line); color: var(--muted); }
 .tagdemo.verified { border-color: var(--accent); color: var(--accent); }
+
+/* One row of links per project: the benchmark, then each model. The label column
+   has a fixed width so the three rows' buttons line up. */
+.linkrows { display: grid; grid-template-columns: repeat(5, max-content); justify-content: center;
+  align-items: center; gap: 10px; }
+.linkrows .buttons.model { display: contents; }
+.linkrows .btn { text-align: center; }
+.navlabel { font-weight: 600; font-size: 0.9rem; text-align: right; grid-column: 1; }
+/* v2 / v1 switch in the leaderboard controls. */
+.versions { display: inline-flex; gap: 6px; margin-right: 12px; }
+.versions .btn.primary:hover { color: #fff; }
+.lb .tag.soon, .tagdemo.soon { border-style: dashed; color: #9a6700; border-color: #d4a72c; }
+.lb .tag.adapter, .lb .tag.weights { text-decoration: none; }
+.lb td.na { color: var(--muted); }
+.controls { flex-wrap: wrap; row-gap: 8px; }
+.controls .btn { white-space: nowrap; }
+@media (max-width: 600px) {
+  /* Room for the numbers on a phone: keep the name and the coming-soon mark,
+     drop the decorations the legend already explains. */
+  .lb .links, .lb .tag.published, .lb .tag.adapter, .lb .tag.weights { display: none; }
+  .lb .tag.soon { display: block; margin: 3px 0 0; width: max-content; }
+  .lb th, .lb td { padding-left: 6px; padding-right: 6px; }
+  .linkrows { display: block; }
+  .linkrows .buttons.model { display: flex; margin-top: 10px; }
+  .navlabel { width: 100%; text-align: center; }
+}

@@ -2,6 +2,7 @@
   "method": "StreamVLN",
   "code": "https://github.com/InternRobotics/StreamVLN",
   "weights": "https://huggingface.co/mengwei0427/StreamVLN_Video_qwen_1_5_r2r_rxr_envdrop_scalevln_v1_3",
+  "adapter": "policies/streamvln",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

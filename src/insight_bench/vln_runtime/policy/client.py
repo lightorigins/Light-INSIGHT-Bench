@@ -150,7 +150,9 @@ class PolicyResponse:
             opos_kind=(int(payload["opos_kind"]) if payload.get("opos_kind") is not None else None),
             frame_id=int(payload.get("frame_id", 0) or 0),
             inference_time_ms=_optional_float(payload.get("inference_time_ms", 0.0)),
-            timings_ms={str(k): float(v) for k, v in (payload.get("timings_ms") or {}).items()},
+            timings_ms={
+                str(k): _optional_float(v) for k, v in (payload.get("timings_ms") or {}).items()
+            },
             error=str(payload.get("error", "")),
             extra=dict(payload.get("extra") or {}),
         )

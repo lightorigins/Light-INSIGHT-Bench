@@ -1,0 +1,29 @@
+{
+  "method": "InternVLA-N1",
+  "code": "https://github.com/InternRobotics/InternNav",
+  "weights": "https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN",
+  "adapter": "policies/internvla_n1",
+  "provenance": "published",
+  "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+  "metrics": {
+    "instruction": {
+      "Base": 17.0,
+      "Direction": 14.0,
+      "Relation": 16.0,
+      "Extremum": 9.0,
+      "Ordinal": 13.0
+    },
+    "scene": {
+      "Apartment": 21.0,
+      "House": 22.0,
+      "Commercial": 15.0,
+      "Institution": 6.0,
+      "Outdoor": 5.0
+    },
+    "avg": 13.7,
+    "spl": 0.132,
+    "ne_m": 5.06
+  },
+  "torch": "2.6.0",
+  "python": "3.9"
+}

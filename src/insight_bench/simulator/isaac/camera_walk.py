@@ -121,6 +121,17 @@ class CameraWalkSettings:
     collision_radius_m: float = 0.25
     collision_probe_height_m: float = 0.5
     ground_ray_margin_m: float = 0.1
+    # The start pose is aligned once, before there is a "current floor" to follow, so
+    # the step window above has nothing to protect there and only rejects: a start
+    # whose annotated z sits further off the surface than one stair riser leaves the
+    # camera at the annotated height, and every later step then queries from that
+    # wrong reference and misses too. These bounds are tried only after the step
+    # window has already failed, so an episode that starts on the floor today resolves
+    # exactly as it did before. Down is the looser side because a start sampled on a
+    # navmesh, or authored at eye height, sits above the surface far more often than
+    # under it.
+    start_snap_up_m: float = 1.0
+    start_snap_down_m: float = 3.0
     # Isaac Lab 2.3 takes WXYZ; Lab 3.x takes XYZW. Canonical stays WXYZ either way.
     native_quat_order: NativeQuatOrder = "wxyz"
     # Declared value range of a floating-point rgb frame. None means the camera
@@ -701,6 +712,11 @@ class CameraWalkEnv:
         # facts about a scene and collapsing them loses the one a reader needs.
         self._last_terrain_query_available: bool = False
         self._last_terrain_raycast_hit: bool = False
+        # Outcome of the most recent resolve_start_pose. Silence here was what let a
+        # start that never reached the floor read as a normal episode: the pose came
+        # back unchanged and nothing downstream could tell that from a snap onto a
+        # floor that happened to be at the annotated height.
+        self._last_start_snap: dict[str, Any] = {"mode": "not_attempted", "dz_m": 0.0}
         self._torch: Any | None = None
         self.sim: Any | None = None
         self.camera: Any | None = None
@@ -827,20 +843,53 @@ class CameraWalkEnv:
         self._terrain_query = TerrainQuery.build_from_stage(terrain.prim_path, device)
 
     def resolve_start_pose(self, pose: CameraPose) -> CameraPose:
-        """Snap a start pose's ``z`` onto the floor surface (terrain following only)."""
+        """Snap a start pose's ``z`` onto the floor surface (terrain following only).
+
+        The step window is tried first and unchanged, so a start that already
+        resolves keeps resolving to the same ``z``. Only when it misses does the
+        search widen, once, to ``start_snap_down_m`` below and ``start_snap_up_m``
+        above, taking whichever surface is nearer the annotated height. What the
+        attempt did is recorded for :meth:`last_start_snap`; a start left unresolved
+        is a fact about the episode, not a detail to swallow.
+        """
         query = self._terrain_query
         if query is None or not self.settings.terrain_follow:
+            self._last_start_snap = {"mode": "not_attempted", "dz_m": 0.0}
             return pose
-        ground_z = query.ground_height_at(
-            pose.x,
-            pose.y,
-            z_ref=pose.z,
-            max_step_up_m=self.settings.max_step_up_m,
-            max_step_down_m=self.settings.max_step_down_m,
-            margin_m=self.settings.ground_ray_margin_m,
-        )
+
+        def probe(up_m: float, down_m: float) -> float | None:
+            hit = query.ground_height_at(
+                pose.x,
+                pose.y,
+                z_ref=pose.z,
+                max_step_up_m=up_m,
+                max_step_down_m=down_m,
+                margin_m=self.settings.ground_ray_margin_m,
+            )
+            return None if hit is None else float(hit)
+
+        mode = "step_window"
+        ground_z = probe(self.settings.max_step_up_m, self.settings.max_step_down_m)
         if ground_z is None:
+            # One probe per direction rather than one wide window: the ray reports only
+            # its first hit, so a single window spanning both sides would let a surface
+            # overhead mask the floor underfoot.
+            nearby = [
+                z
+                for z in (
+                    probe(0.0, self.settings.start_snap_down_m),
+                    probe(self.settings.start_snap_up_m, 0.0),
+                )
+                if z is not None
+            ]
+            if nearby:
+                ground_z = min(nearby, key=lambda z: abs(z - pose.z))
+                mode = "widened"
+
+        if ground_z is None:
+            self._last_start_snap = {"mode": "failed", "dz_m": 0.0}
             return pose
+        self._last_start_snap = {"mode": mode, "dz_m": float(ground_z - pose.z)}
         return CameraPose(pose.x, pose.y, ground_z, pose.yaw)
 
     def resolve_motion(self, prev: CameraPose, candidate: CameraPose) -> CameraPose:
@@ -903,6 +952,16 @@ class CameraWalkEnv:
             "terrain_query_available": self._last_terrain_query_available,
             "terrain_raycast_hit": self._last_terrain_raycast_hit,
         }
+
+    def last_start_snap(self) -> dict[str, Any]:
+        """Report how the most recent ``resolve_start_pose`` landed.
+
+        ``mode`` is ``step_window`` (resolved as it always did), ``widened`` (resolved
+        only after the search widened), ``failed`` (no surface either way, the camera
+        stayed at the annotated height) or ``not_attempted`` (no mesh, or terrain
+        following off). ``dz_m`` is how far ``z`` moved.
+        """
+        return dict(self._last_start_snap)
 
     # -- stepping and capture ---------------------------------------------
 

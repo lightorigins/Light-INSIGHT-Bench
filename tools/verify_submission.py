@@ -5,7 +5,11 @@ script fetches that pack, proves it is the one the submission names, hands it
 to the packaged verifier, and computes the leaderboard row from the run result
 inside it. Exit 0 means a maintainer can merge without re-running anything.
 
-    python3 tools/verify_submission.py submissions/my-method.json
+    python3 tools/verify_submission.py submissions/v2/my-method.json
+
+The directory a submission sits in names the benchmark version it is scored
+against: submissions/v2/ is INSIGHT-Bench v2 (1,026 episodes), submissions/v1/
+the archived v1 split (1,097 episodes).
 
 Published rows -- the paper baselines, which have no pack -- are validated for
 shape only and pass through with their reference.
@@ -20,12 +24,33 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-BENCHMARK_ID = "insight-bench-v1"
-BENCHMARK_VERSION = "1.0.0"
-EPISODES = 1097
+DATA = Path(__file__).with_name("data")
+
+
+@dataclass(frozen=True)
+class Version:
+    """One published split a submission can be scored against."""
+
+    name: str
+    benchmark_id: str
+    benchmark_version: str
+    episodes: int
+    scenes: int
+    labels: Path
+
+    @property
+    def coordinate(self) -> str:
+        return f"{self.benchmark_id}@{self.benchmark_version}"
+
+
+VERSIONS = {
+    "v1": Version("v1", "insight-bench-v1", "1.0.0", 1097, 210, DATA / "episode_labels-v1.json"),
+    "v2": Version("v2", "insight-bench-v2", "1.0.0", 1026, 208, DATA / "episode_labels-v2.json"),
+}
 INSTRUCTION_TYPES = ("Base", "Direction", "Relation", "Extremum", "Ordinal")
 SCENE_CLASSES = ("Apartment", "House", "Commercial", "Institution", "Outdoor")
 MAX_PACK_BYTES = 4 * 1024**3
@@ -34,25 +59,50 @@ MAX_PACK_BYTES = 4 * 1024**3
 # the denominator, which is the convention the published numbers use, so the number
 # allowed to leave has to be small enough that dropping episodes cannot buy a score.
 MAX_UNEVALUATED = 5
-LABELS = Path(__file__).with_name("data") / "episode_labels.json"
+#: What a published row may say about where its inference code is. A path under
+#: policies/ means this repository ships the adapter; "coming-soon" means it will.
+ADAPTER_COMING_SOON = "coming-soon"
 
 
 class Rejected(Exception):
     """The submission does not earn a row."""
 
 
-def labels() -> dict[str, list[str]]:
-    return json.loads(LABELS.read_text(encoding="utf-8"))["labels"]
+def labels(version: Version) -> dict[str, list[str]]:
+    return json.loads(version.labels.read_text(encoding="utf-8"))["labels"]
+
+
+def version_of(path: Path) -> Version:
+    """The split a submission is scored against, named by the directory it sits in."""
+    name = path.resolve().parent.name
+    if name not in VERSIONS:
+        raise Rejected(
+            f"{path.name}: a submission lives under submissions/<version>/, "
+            f"one of {sorted(VERSIONS)}"
+        )
+    return VERSIONS[name]
 
 
 def load(path: Path) -> dict[str, Any]:
     """Read a submission file and reject anything the schema does not allow."""
     sub = json.loads(path.read_text(encoding="utf-8"))
-    for key in ("method", "code", "provenance"):
+    for key in ("method", "provenance"):
         if not isinstance(sub.get(key), str) or not sub[key]:
             raise Rejected(f"{path.name}: '{key}' is required and must be a non-empty string")
-    if not sub["code"].startswith("https://"):
+    # A published row may name a method whose code is not public yet; a
+    # verified row always carries the code its pack was produced with.
+    needs_code = "code" in sub or sub["provenance"] != "published"
+    code = sub.get("code")
+    if needs_code and not (isinstance(code, str) and code.startswith("https://")):
         raise Rejected(f"{path.name}: 'code' must be an https URL")
+    adapter = sub.get("adapter")
+    if adapter is not None and not (
+        adapter == ADAPTER_COMING_SOON
+        or (isinstance(adapter, str) and adapter.startswith("policies/") and ".." not in adapter)
+    ):
+        raise Rejected(
+            f"{path.name}: 'adapter' must be a path under policies/ or {ADAPTER_COMING_SOON!r}"
+        )
 
     if sub["provenance"] == "published":
         if "evidence" in sub:
@@ -67,6 +117,9 @@ def load(path: Path) -> dict[str, Any]:
                 raise Rejected(f"{path.name}: metrics.{block} must have exactly {list(names)}")
         if not isinstance(m.get("avg"), (int, float)):
             raise Rejected(f"{path.name}: metrics.avg must be a number")
+        for extra in ("spl", "ne_m"):
+            if extra in m and not isinstance(m[extra], (int, float)):
+                raise Rejected(f"{path.name}: metrics.{extra} must be a number")
     elif sub["provenance"] == "evidence-pack":
         if "metrics" in sub:
             raise Rejected(
@@ -112,7 +165,7 @@ def read_run_result(pack: Path) -> dict[str, Any]:
         return json.loads(z.read("run-result.json"))
 
 
-def score(run: dict[str, Any], label_map: dict[str, list[str]]) -> dict[str, Any]:
+def score(run: dict[str, Any], label_map: dict[str, list[str]], version: Version) -> dict[str, Any]:
     """Group per-episode success into the two taxonomies.
 
     The denominator is the episodes that actually ran, matching the convention the
@@ -121,14 +174,17 @@ def score(run: dict[str, Any], label_map: dict[str, list[str]]) -> dict[str, Any
     unless something failed to run, and only a handful may fail before the submission
     is refused -- otherwise dropping the hard episodes becomes a way to buy a cell.
     """
-    if run.get("benchmark_id") != BENCHMARK_ID or run.get("benchmark_version") != BENCHMARK_VERSION:
+    if (
+        run.get("benchmark_id") != version.benchmark_id
+        or run.get("benchmark_version") != version.benchmark_version
+    ):
         raise Rejected(
             f"run result is {run.get('benchmark_id')}@{run.get('benchmark_version')}, "
-            f"not {BENCHMARK_ID}@{BENCHMARK_VERSION}"
+            f"not {version.coordinate}"
         )
     episodes = run.get("episodes") or []
-    if len(episodes) != EPISODES:
-        raise Rejected(f"run result has {len(episodes)} episodes, the split has {EPISODES}")
+    if len(episodes) != version.episodes:
+        raise Rejected(f"run result has {len(episodes)} episodes, the split has {version.episodes}")
 
     seen: set[str] = set()
     won: dict[str, float] = {}
@@ -166,7 +222,7 @@ def score(run: dict[str, Any], label_map: dict[str, list[str]]) -> dict[str, Any
     return {
         "instruction": {k: pct(k) for k in INSTRUCTION_TYPES},
         "scene": {k: pct(k) for k in SCENE_CLASSES},
-        "avg": round(100.0 * successes / EPISODES, 1),
+        "avg": round(100.0 * successes / version.episodes, 1),
         "evaluated": evaluated,
         "unevaluated": unevaluated,
         "spl": round(float((run.get("metrics") or {}).get("spl", 0.0)), 3),
@@ -174,7 +230,7 @@ def score(run: dict[str, Any], label_map: dict[str, list[str]]) -> dict[str, Any
     }
 
 
-def verified_metrics(sub: dict[str, Any], workdir: Path) -> dict[str, Any]:
+def verified_metrics(sub: dict[str, Any], workdir: Path, version: Version) -> dict[str, Any]:
     """Fetch, prove and read the pack a submission points at."""
     try:
         from insight_bench.evidence import verify_evidence
@@ -191,17 +247,21 @@ def verified_metrics(sub: dict[str, Any], workdir: Path) -> dict[str, Any]:
         )
 
     report = verify_evidence(pack)
-    if not getattr(report, "ok", False):
+    if not report.valid:
         raise Rejected(f"insight-bench verify rejected the pack: {report}")
 
-    return score(read_run_result(pack), labels())
+    return score(read_run_result(pack), labels(version), version)
 
 
-def row_for(sub: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    metrics = sub["metrics"] if sub["provenance"] == "published" else verified_metrics(sub, workdir)
+def row_for(sub: dict[str, Any], workdir: Path, version: Version) -> dict[str, Any]:
+    if sub["provenance"] == "published":
+        metrics = sub["metrics"]
+    else:
+        metrics = verified_metrics(sub, workdir, version)
     row = {
         "method": sub["method"],
-        "code": sub["code"],
+        "code": sub.get("code"),
+        "adapter": sub.get("adapter"),
         "weights": sub.get("weights"),
         "torch": sub.get("torch"),
         "python": sub.get("python"),
@@ -212,6 +272,9 @@ def row_for(sub: dict[str, Any], workdir: Path) -> dict[str, Any]:
     }
     if sub["provenance"] == "published":
         row["reference"] = sub["reference"]
+        for extra in ("spl", "ne_m"):
+            if extra in metrics:
+                row[extra] = metrics[extra]
     else:
         row["evidence_sha256"] = sub["evidence"]["sha256"]
         for extra in ("evaluated", "spl", "ne_m"):
@@ -228,14 +291,15 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     for path in args.submission:
         try:
+            version = version_of(path)
             sub = load(path)
             with tempfile.TemporaryDirectory() as tmp:
-                row = row_for(sub, Path(tmp))
+                row = row_for(sub, Path(tmp), version)
         except Rejected as exc:
             print(f"REJECTED {path}: {exc}", file=sys.stderr)
             failed = True
             continue
-        print(f"OK {path}  ({row['provenance']})")
+        print(f"OK {path}  ({row['provenance']}, {version.coordinate})")
         print(json.dumps(row, indent=2, ensure_ascii=False))
     return 1 if failed else 0
 

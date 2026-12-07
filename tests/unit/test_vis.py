@@ -833,8 +833,8 @@ def test_a_column_is_rendered_only_when_its_value_varies(tmp_path: Path) -> None
     assert "scene_id" not in keys, "one scene id everywhere carries no information"
 
 
-def test_the_episode_table_matches_the_internal_browser_column_for_column() -> None:
-    """Order, labels and filters follow an existing internal episode browser.
+def test_the_episode_table_matches_the_earlier_browser_column_for_column() -> None:
+    """Order, labels and filters follow an earlier episode browser.
 
     A reader who uses both should not be re-learning the table, so the order is
     pinned here rather than left to whatever the tuple happens to say. ``#``,
@@ -929,7 +929,7 @@ def test_every_column_sorts_in_three_states_and_puts_missing_values_last(
 ) -> None:
     """Sorting, which this table deliberately did not have.
 
-    It was left out to match an internal episode browser that has none, on the
+    It was left out to match an earlier episode browser that has none, on the
     grounds that a header which looks clickable and is not is worse than one
     that does not. The owner asked for sorting, so that alignment no longer
     applies and every header is live: ascending, then descending, then back to

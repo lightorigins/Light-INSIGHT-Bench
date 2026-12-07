@@ -1,6 +1,6 @@
 """The per-episode trace must carry the evidence a G2 acceptance reads.
 
-A RunResult carries metrics and a summary by design -- ADR 0005 refuses opaque metadata blobs --
+A RunResult carries metrics and a summary by design -- opaque metadata blobs are refused --
 so the per-step evidence lives in the RolloutTrace sidecar instead. These tests pin what a step
 must contain, because the alternative is discovering it an hour into a queued GPU job.
 

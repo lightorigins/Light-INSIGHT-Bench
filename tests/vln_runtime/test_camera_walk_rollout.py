@@ -896,3 +896,85 @@ def test_the_dimmest_real_frames_measured_still_pass() -> None:
     assert float(low_spread.std()) < STRUCTURELESS_FRAME_STD
     assert frame_structure_energy(low_spread) >= STRUCTURELESS_FRAME_EDGE
     assert describe_blank_scene_frame(low_spread, task_config=task_config, episode_id="lsp") is None
+
+
+class _SnapReportingBackend(FakeCameraWalkBackend):
+    """A backend that says how the start pose landed, the way the Isaac one does."""
+
+    def __init__(self, snap: dict[str, Any], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._snap = snap
+
+    def last_start_snap(self) -> dict[str, Any]:
+        return dict(self._snap)
+
+
+def test_a_start_pose_that_never_reached_the_floor_is_recorded_and_logged() -> None:
+    """The episode still runs; what changes is that the trace can say why it went nowhere.
+
+    Without this the record of such an episode is a camera that turned 300 times and
+    never moved, with nothing anywhere saying that its start was off the floor.
+    """
+    task_config, episode = _episode()
+    lines: list[str] = []
+
+    rollout = run_camera_walk_episode(
+        env=_SnapReportingBackend({"mode": "failed", "dz_m": 0.0}),
+        policy=ScriptedPolicy(stop_after=1, tail="stop_token"),
+        episode=episode,
+        task_config=task_config,
+        options=RolloutOptions.from_task_config(task_config),
+        log=lines.append,
+    )
+
+    assert rollout.trace.metadata["start_snap"] == {"mode": "failed", "dz_m": 0.0}
+    assert any("cannot translate" in line for line in lines)
+
+
+def test_a_widened_start_says_how_far_it_had_to_move() -> None:
+    task_config, episode = _episode()
+    lines: list[str] = []
+
+    rollout = run_camera_walk_episode(
+        env=_SnapReportingBackend({"mode": "widened", "dz_m": 0.62}),
+        policy=ScriptedPolicy(stop_after=1, tail="stop_token"),
+        episode=episode,
+        task_config=task_config,
+        options=RolloutOptions.from_task_config(task_config),
+        log=lines.append,
+    )
+
+    assert rollout.trace.metadata["start_snap"]["mode"] == "widened"
+    assert any("+0.62 m" in line for line in lines)
+
+
+def test_an_ordinary_start_is_recorded_without_a_log_line() -> None:
+    task_config, episode = _episode()
+    lines: list[str] = []
+
+    rollout = run_camera_walk_episode(
+        env=_SnapReportingBackend({"mode": "step_window", "dz_m": -0.04}),
+        policy=ScriptedPolicy(stop_after=1, tail="stop_token"),
+        episode=episode,
+        task_config=task_config,
+        options=RolloutOptions.from_task_config(task_config),
+        log=lines.append,
+    )
+
+    assert rollout.trace.metadata["start_snap"]["mode"] == "step_window"
+    assert not any("start pose" in line for line in lines)
+
+
+def test_a_backend_that_cannot_report_leaves_the_trace_exactly_as_it_was() -> None:
+    """The report is read through getattr: an older backend stays valid and silent."""
+    task_config, episode = _episode()
+
+    rollout = run_camera_walk_episode(
+        env=FakeCameraWalkBackend(),
+        policy=ScriptedPolicy(stop_after=1, tail="stop_token"),
+        episode=episode,
+        task_config=task_config,
+        options=RolloutOptions.from_task_config(task_config),
+    )
+
+    assert "start_snap" not in rollout.trace.metadata

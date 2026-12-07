@@ -2,21 +2,21 @@
 
 [Back to Data](../README.md#3-data)
 
-The episode package ships ten converted Habitat-GS scenes. The other 200 you obtain and convert to
+The episode package ships ten converted Habitat-GS scenes. The other 198 that v2 uses (200 for v1) you obtain and convert to
 USD yourself, under their own licences.
 
 ## What a stage has to be
 
 Z-up, `metersPerUnit` 1.0, a `defaultPrim`, textures beside the stage, and polygons for the floor
 and wall queries. The episode package's
-[`scripts/verify_scene.py`](https://huggingface.co/datasets/LightOriginsHQ/light-insight-bench/blob/main/scripts/verify_scene.py)
+[`scripts/verify_scene.py`](https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench/blob/main/scripts/verify_scene.py)
 checks those, and then the one they cannot stand in for: that this scene's own episode start poses
 land inside its geometry. Run it on one scene before converting the rest — valid stage metadata
 alone does not establish correct placement.
 
 ```bash
 pip install usd-core      # a few seconds; Isaac Lab's own interpreter cannot import USD without booting Kit
-python3 scripts/verify_scene.py scenes/mp3d/<scan>/<scan>.usd --episodes insight_bench/v1/episodes.jsonl
+python3 scripts/verify_scene.py scenes/mp3d/<scan>/<scan>.usd --episodes insight_bench/v2/episodes.jsonl
 ```
 
 ## HM3D and MP3D
@@ -37,7 +37,7 @@ filename**: upstream the file is the id's second numeric field, so `interior_027
 `InteriorGS_usdz/840784.usdz`.
 
 ```bash
-python3 - "$DATA_DIR/insight_bench/v1/episodes.jsonl" > /tmp/interiorgs.txt <<'IDS'
+python3 - "$DATA_DIR/insight_bench/v2/episodes.jsonl" > /tmp/interiorgs.txt <<'IDS'
 import json, sys
 seen = {}
 for line in open(sys.argv[1], encoding="utf-8"):
@@ -113,7 +113,7 @@ geometry.
 
 `--scene-root` is the common root for the scene paths in the episode file. With the package layout,
 exporting `DATA_DIR` is enough; otherwise set `EPISODES` and `SCENE_ROOT`. Every `scripts/eval_*.sh`
-reads all three. Symlinks are rejected; hard-link (`cp -al`) to combine scenes on one filesystem
+reads all three. The scene root itself may be a symlink, but a symlinked scene directory or file below it is rejected; hard-link (`cp -al`) to combine scenes on one filesystem
 without spending the disk twice.
 
 ```
@@ -124,5 +124,5 @@ $DATA_DIR/scenes/
   mp3d/17DRP5sb8fy/17DRP5sb8fy.usd
 ```
 
-When the layout is in place, run `check-data` ([Data](../README.md#3-data)): it names every missing
-scene without starting a simulator.
+When the layout is in place, run `check-data` ([Data](../README.md#3-data)): it counts every missing
+scene asset and names the first 20, without starting a simulator. A run refuses to start until none is missing.

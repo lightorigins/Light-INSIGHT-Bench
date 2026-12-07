@@ -233,7 +233,7 @@ def test_the_success_radius_comes_from_the_scene_class(records, scene_root) -> N
 
 
 def test_the_radius_is_written_everywhere_the_runtime_reads_one(records, scene_root) -> None:
-    # Three places carry a radius and the NavNuances protocol reads the third.
+    # There are three places that carry a radius and the NavNuances protocol reads the third.
     # Leaving them free to disagree is how a suite scores at a radius nobody
     # declared.
     for record in records:

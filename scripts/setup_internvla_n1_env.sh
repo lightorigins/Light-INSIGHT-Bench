@@ -2,7 +2,7 @@
 # InternVLA-N1 (InternNav DualVLN) -- a dual-system navigation foundation model:
 # a Qwen2.5-VL-7B System-2 that replans and a diffusion System-1 that refines
 # between replans.
-# Project page: https://internrobotics.github.io/internvla-n1.github.io/
+# Project page: https://github.com/InternRobotics/InternNav
 #
 # This environment pins Python 3.9 and torch 2.6.0+cu124 (torchvision 0.21.0+cu124),
 # transformers 4.51.0, diffusers 0.31.0, accelerate 1.4.0, flash-attn 2.7.4.post1.

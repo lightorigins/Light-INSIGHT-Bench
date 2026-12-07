@@ -363,7 +363,7 @@ def test_a_full_run_produces_a_submittable_result(manifest, context, stand_in) -
 
     assert result.benchmark_id == "insight-bench-v1"
     assert result.benchmark_version == "1.0.0"
-    # Three-part semver: the submission service rejects "2.0".
+    # 3-part semver: the submission service rejects "2.0".
     assert result.benchmark_version.count(".") == 2
     assert result.status == "completed"
     assert len(result.episodes) == 7
@@ -584,6 +584,72 @@ def test_a_truncated_run_says_so_in_the_identity_it_publishes(manifest, context,
     assert "episode_subset" not in _run(manifest, context).adapter.metadata
 
 
+# --- sharding one run across cards (`--shard I/N`) ---------------------------
+
+
+def _shard(manifest, context, index: int, count: int, run_dir: Path) -> object:
+    return _run(manifest, replace(context, shard=(index, count)), artifact_dir=run_dir)
+
+
+def test_shards_partition_the_suite_by_whole_scene_assets(
+    manifest, context, stand_in, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    seen: list[str] = []
+    opened: list[str] = []
+    for index in (1, 2, 3):
+        stand_in.opened.clear()
+        part = _shard(manifest, context, index, 3, run_dir)
+        assert part.status == "partial"
+        assert all(episode.error is None for episode in part.episodes)
+        assert part.episodes, "three shards over six scene assets leave none empty"
+        seen.extend(episode.episode_id for episode in part.episodes)
+        opened.extend(usd for _name, usd in stand_in.opened)
+    # Disjoint, and together the whole suite ...
+    assert sorted(seen) == sorted(INDOOR_EPISODES | OUTDOOR_EPISODES)
+    # ... and every scene asset composed exactly once across the shards.
+    assert sorted(opened) == sorted(str(context.scene_root / asset) for asset in SCENE_ASSETS)
+
+
+def test_the_partition_depends_only_on_the_episode_file(manifest, context, stand_in, tmp_path):
+    first = _shard(manifest, context, 2, 3, tmp_path / "a")
+    second = _shard(manifest, context, 2, 3, tmp_path / "b")
+    assert [e.episode_id for e in first.episodes] == [e.episode_id for e in second.episodes]
+
+
+def test_resume_over_the_shared_run_dir_combines_the_shards(
+    manifest, context, stand_in, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    parts = [_shard(manifest, context, index, 3, run_dir) for index in (1, 2, 3)]
+    stand_in.opened.clear()
+
+    combined = _run(manifest, context, artifact_dir=run_dir, resume=True)
+
+    assert combined.status == "completed"
+    assert len(combined.episodes) == 7
+    # Every episode came from a shard: combining runs nothing and opens no scene.
+    assert stand_in.opened == []
+    by_id = {e.episode_id: e for part in parts for e in part.episodes}
+    assert {e.episode_id: e.status for e in combined.episodes} == {
+        k: v.status for k, v in by_id.items()
+    }
+    assert "episode_shard" not in combined.adapter.metadata
+
+
+def test_a_shard_says_so_in_the_identity_it_publishes(manifest, context, stand_in, tmp_path):
+    part = _shard(manifest, context, 1, 2, tmp_path / "run")
+    note = part.adapter.metadata["episode_shard"]
+    assert note.startswith("shard 1/2: ")
+    assert "of 7 episodes" in note
+    assert "--resume" in note
+
+
+def test_shard_and_max_episodes_are_not_combined(manifest, context, stand_in) -> None:
+    with pytest.raises(RunnerError, match="cannot be combined"):
+        _run(manifest, replace(context, shard=(1, 2)), max_episodes=2)
+
+
 # --- the refusing paths -----------------------------------------------------
 
 
@@ -784,8 +850,9 @@ def test_the_cli_defaults_the_policy_url_to_the_pinned_loopback_endpoint(scene_r
         ["run", "--episodes", str(FIXTURE), "--scene-root", str(scene_root)]
     )
     assert args.policy_url == DEFAULT_POLICY_URL == "http://127.0.0.1:18081"
-    # A bare `run` evaluates the published suite this file drives, whole.
-    assert args.benchmark == COORDINATE
+    # A bare `run` evaluates the latest published suite, whole. This file drives
+    # v1 explicitly, which stays registered.
+    assert args.benchmark == "insight-bench-v2@1.0.0"
     assert args.max_episodes is None
 
 

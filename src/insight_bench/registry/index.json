@@ -5,6 +5,12 @@
       "manifest_path": "insight-bench-v1/1.0.0/manifest.json",
       "sha256": "55d4c77276a6a5bcade344594be705f38aed1ac14b684de38dc393e6c7e3fb60",
       "version": "1.0.0"
+    },
+    {
+      "benchmark_id": "insight-bench-v2",
+      "manifest_path": "insight-bench-v2/1.0.0/manifest.json",
+      "sha256": "4f30c5fc6bfbe0708e2f6277a76ff6ff82b699de7f42f5e299a0f5c471a61c78",
+      "version": "1.0.0"
     }
   ],
   "registry_version": "1.0.0",
