@@ -27,8 +27,7 @@ the caller supplies. **The model is that server**, so the run's
 :class:`~insight_bench.contracts.AdapterDescriptor` is built from what the server
 reports about itself; the in-process ``adapter`` argument of the runner protocol
 has no role on this path and is not consulted. A URL is data, not a module to
-import, so this stays inside the execution boundary -- see ADR 0009 for the
-reasoning and for what trusting a local network endpoint implies.
+import, so this stays inside the execution boundary.
 
 Nothing here fabricates a run. No simulator, no scene, no policy server, a
 short episode file, or a task family this runner cannot drive all raise
@@ -59,6 +58,11 @@ from insight_bench.runners._shared import (
 )
 from insight_bench.simulator.base import SimulatorNotAvailableError
 from insight_bench.vln_runtime.episodes.loader import load_episode_records
+from insight_bench.vln_runtime.policy.cameras import (
+    CAMERA_SET_PROTOCOL,
+    CameraSpec,
+    parse_camera_set,
+)
 
 if TYPE_CHECKING:
     from insight_bench.simulator.isaac.backend import IsaacCameraWalkBackend
@@ -106,6 +110,10 @@ def insight_bench_runner(
     episodes = _bind_episodes(
         manifest, dataset_path, scene_root, max_episodes=resolved_context.max_episodes
     )
+    if resolved_context.shard is not None:
+        if resolved_context.max_episodes is not None:
+            raise RunnerError("--shard and --max-episodes cannot be combined")
+        episodes = _shard_episodes(task_config, episodes, resolved_context.shard)
     # Before the simulator is loaded, so `--vis` refuses on a disk too small
     # for its frames while the run has still cost the user nothing.
     vis = open_vis_session(
@@ -132,8 +140,28 @@ def insight_bench_runner(
     episode_results: list[EpisodeRunResult] = []
     try:
         adapter_descriptor = _policy_descriptor(manifest, policy, policy_url)
+        cameras = _declared_cameras(adapter_descriptor)
+        if cameras:
+            # The policy's camera set replaces the suite's single forward camera
+            # for every scene of this run; the simulator builds one camera per
+            # entry from it, and the rollout records it in every trace.
+            from dataclasses import replace
+
+            task_config = replace(
+                task_config,
+                metadata={
+                    **task_config.metadata,
+                    "observation_cameras": [camera.to_dict() for camera in cameras],
+                },
+            )
+            if vis is not None:
+                vis.use_cameras(cameras)
         if resolved_context.max_episodes is not None:
             adapter_descriptor = _label_episode_subset(adapter_descriptor, manifest, len(episodes))
+        if resolved_context.shard is not None:
+            adapter_descriptor = _label_shard(
+                adapter_descriptor, manifest, resolved_context.shard, len(episodes)
+            )
         # Episodes already scored in this directory by an identically configured
         # run. Read after the policy descriptor exists, because that descriptor
         # is most of what "identically configured" means.
@@ -213,14 +241,18 @@ def _resume_key(
 ) -> dict[str, Any]:
     """What has to match for episodes from an earlier run to be reusable.
 
-    The model, the benchmark, the exact episode bytes, the scene root, the seed
-    and the simulator line. Resuming across a change in any of them would build
-    one success rate out of two different measurements, which is worse than
-    losing the run: the number would look ordinary.
+    The model, the benchmark, the exact episode bytes, the scene root, the seed,
+    the simulator line, and -- when the policy declared one -- the camera set it
+    was shown. Resuming across a change in any of them would build one success
+    rate out of two different measurements, which is worse than losing the run:
+    the number would look ordinary. The camera set is absent for the suite's own
+    single camera, so a key written before camera sets existed still matches.
     """
+    cameras = _declared_cameras(adapter_descriptor)
     return {
         "backend": context.sim_backend or "",
         "benchmark": manifest.coordinate,
+        **({"cameras": [camera.to_dict() for camera in cameras]} if cameras else {}),
         "dataset_sha256": manifest.dataset.sha256 or "",
         "model_id": adapter_descriptor.model_id,
         "runner": RUNNER_ID,
@@ -263,7 +295,9 @@ def _resumable_results(
             f"{artifact_dir}, and there is none. Drop --resume to start this run."
         )
     if stored != key:
-        differing = sorted(name for name in key if stored.get(name) != key[name])
+        differing = sorted(
+            name for name in set(key) | set(stored) if stored.get(name) != key.get(name)
+        )
         raise RunnerError(
             f"{manifest.coordinate}: refusing to resume a run configured differently -- "
             f"{', '.join(differing)} changed. Resuming would average two measurements "
@@ -503,12 +537,34 @@ def _policy_descriptor(
             "policy_child_alive",
         }
     }
+    metadata: dict[str, Any] = {"policy_protocol": "vln-http/1", **reported}
+    # A declared camera set is the run's observation configuration, so it is
+    # validated here and recorded in normalised form -- in the descriptor, and
+    # through it in the run id and fingerprint. A server that declares none is
+    # described exactly as before.
+    if "cameras" in health:
+        try:
+            cameras = parse_camera_set(health["cameras"])
+        except ValueError as exc:
+            raise RunnerError(
+                f"{manifest.coordinate}: the policy server's /health declares an unusable "
+                f"camera set: {exc}"
+            ) from exc
+        metadata["policy_protocol"] = CAMERA_SET_PROTOCOL
+        metadata["cameras"] = [camera.to_dict() for camera in cameras]
     return AdapterDescriptor(
         adapter_id="vln-http-policy",
         model_id=model_id,
         deterministic=False,
-        metadata={"policy_protocol": "vln-http/1", **reported},
+        metadata=metadata,
     )
+
+
+def _declared_cameras(descriptor: AdapterDescriptor) -> tuple[CameraSpec, ...]:
+    """The camera set this run's policy declared, or ``()`` for the suite's own camera."""
+    if descriptor.metadata.get("policy_protocol") != CAMERA_SET_PROTOCOL:
+        return ()
+    return parse_camera_set(descriptor.metadata["cameras"])
 
 
 def _label_episode_subset(
@@ -531,6 +587,53 @@ def _label_episode_subset(
             }
         }
     )
+
+
+def _label_shard(
+    descriptor: AdapterDescriptor, manifest: BenchmarkManifest, shard: tuple[int, int], ran: int
+) -> AdapterDescriptor:
+    """Record, in the run's own identity, which part of the suite this shard covered."""
+    index, count = shard
+    total = manifest.metadata.get("episode_count")
+    of_total = f" of {total}" if isinstance(total, int) else ""
+    return descriptor.model_copy(
+        update={
+            "metadata": {
+                **descriptor.metadata,
+                "episode_shard": (
+                    f"shard {index}/{count}: {ran}{of_total} episodes; not a full measurement "
+                    "until every shard has run and `run --resume` over the same --run-dir "
+                    "has combined them"
+                ),
+            }
+        }
+    )
+
+
+def _shard_episodes(
+    task_config: BenchmarkTaskConfig, episodes: list[EpisodeSpec], shard: tuple[int, int]
+) -> list[EpisodeSpec]:
+    """The index-th of ``count`` disjoint parts of the suite, whole scene assets at a time.
+
+    A scene asset never spans two shards, so each is still composed once across
+    the whole run. Assets go largest first to the least-loaded shard (lowest
+    index on a tie), which depends only on the episode file: every shard of a
+    run computes the same partition without talking to the others.
+    """
+    index, count = shard
+    if count < 1 or not 1 <= index <= count:
+        raise RunnerError(f"--shard {index}/{count}: expected I/N with 1 <= I <= N")
+    groups = sorted(
+        _group_by_scene_asset(task_config, episodes),
+        key=lambda group: (-len(group), group[0].episode_id),
+    )
+    loads = [0] * count
+    parts: list[list[EpisodeSpec]] = [[] for _ in range(count)]
+    for group in groups:
+        target = loads.index(min(loads))
+        parts[target].extend(group)
+        loads[target] += len(group)
+    return parts[index - 1]
 
 
 def _bind_task_config_to_episode(
@@ -601,7 +704,7 @@ def _group_by_scene_asset(
     ever rendered after a splat load. The reverse -- splat scenes in a process
     that has loaded mesh scenes -- is not measured, and is the residual
     difference from restarting at each family boundary; both manifests'
-    comparability notes say so, and ADR 0009 records the decision.
+    comparability notes say so.
     """
     from insight_bench.vln_runtime.episodes.scenes import scene_asset_tree, scene_renderer
 

@@ -2,6 +2,7 @@
   "method": "NaVid",
   "code": "https://github.com/jzhzhang/NaVid-VLN-CE",
   "weights": "https://huggingface.co/Jzzhang/NaVid",
+  "adapter": "policies/navid",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

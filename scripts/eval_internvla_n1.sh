@@ -4,7 +4,7 @@
 #   bash scripts/setup_internvla_n1_env.sh          # once: virtualenv + upstream code
 #   MODEL_PATH=/path/to/weights bash scripts/eval_internvla_n1.sh
 #
-# Upstream: https://internrobotics.github.io/internvla-n1.github.io/
+# Upstream: https://github.com/InternRobotics/InternNav
 # Add MAX_EPISODES=5 for a smoke run. See scripts/eval_common.sh for every knob.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/eval_common.sh"

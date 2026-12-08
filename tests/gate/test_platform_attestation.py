@@ -33,7 +33,7 @@ def _docker_attestation(**overrides: object) -> RuntimeAttestation:
 
 
 def _native_attestation(**overrides: object) -> RuntimeAttestation:
-    """A publishable native Linux run: the case ADR 0008 admits."""
+    """A publishable native Linux run: the case the publication policy admits."""
     return _docker_attestation(
         **{"launcher_id": "linux-native", "runtime_kind": "native", **overrides}
     )
@@ -71,7 +71,7 @@ def test_the_validator_applies_the_gates_dotted_numeric_driver_rule() -> None:
 
 
 def test_the_validator_no_longer_asks_for_a_container_or_a_digest() -> None:
-    # The three conditions ADR 0008 dropped, each alone on an otherwise
+    # The three conditions the publication policy dropped, each alone on an otherwise
     # publishable record, must all still validate.
     assert _docker_attestation(runtime_kind="native", launcher_id="linux-native").publishable
     assert _docker_attestation(digest_locked=False).publishable
@@ -145,7 +145,7 @@ def test_a_recorded_string_that_is_not_a_version_is_also_a_rejection() -> None:
 
 
 def test_the_driver_version_is_recorded_not_compared_against_a_floor() -> None:
-    # ADR 0008: min_driver is the vendor-tested minimum, kept as documentation.
+    # min_driver is the vendor-tested minimum, kept as documentation.
     # The L20 ran Isaac Sim 5.1 on 535.216.03, below the listed 580.65.06.
     backend = get_backend_descriptor("isaac-5.1")
     assert backend.min_driver == "580.65.06"
@@ -186,7 +186,7 @@ def test_experimental_backend_results_are_never_publishable() -> None:
 
 
 def test_a_run_from_todays_registry_state_can_publish() -> None:
-    # Replaces the pre-ADR-0008 pin that nothing could pass this gate. With no
+    # Replaces the earlier pin that nothing could pass this gate. With no
     # image digest published on any backend -- and none ever coming, since the
     # image embeds Isaac Sim -- a Linux run of the official backend with a
     # recorded driver is exactly what the leaderboard accepts.
@@ -202,7 +202,7 @@ def test_a_run_from_todays_registry_state_can_publish() -> None:
 # It was hard-coded to "" in the attestation producer, so every run looked exactly
 # like a run on a machine with no driver. The L20 Track B runs are the concrete
 # case: a real 535.216.03 that nothing recorded, so no record could say which
-# driver its numbers came from -- and under ADR 0008 a recorded driver is exactly
+# driver its numbers came from -- and under the publication policy a recorded driver is exactly
 # what separates a publishable Linux run from an unpublishable one.
 #
 # Collection is in-process NVML through ctypes -- no subprocess, no new dependency.
@@ -414,7 +414,7 @@ def test_the_real_producer_records_what_it_observed(monkeypatch) -> None:
 
     assert produced.driver_version == "535.216.03"
     assert (produced.runtime_kind, produced.os) == ("native", "linux")
-    assert produced.publishable is True, "an attested native Linux run publishes (ADR 0008)"
+    assert produced.publishable is True, "an attested native Linux run publishes"
     assert produced.image_digest is None and produced.digest_locked is False
 
 
@@ -458,7 +458,7 @@ def test_an_unread_driver_keeps_the_gate_fail_closed() -> None:
 
 
 def test_the_l20_driver_below_the_vendor_minimum_is_publishable() -> None:
-    """The acceptance case ADR 0008 was written for: 535.216.03 on the L20.
+    """The acceptance case the publication policy was written for: 535.216.03 on the L20.
 
     Isaac Sim 5.1 demonstrably ran there, below NVIDIA's listed 580.65.06, so
     the version is recorded as evidence and compared against nothing.
@@ -497,7 +497,7 @@ def test_the_attestation_records_the_isaac_stack_it_observed(
     assert record.isaac_sim_version == "5.1.0-rc.6"
     assert record.python_version == "3.11.14"
     # Recorded, not compared: the declared line says 2.3.0 and the run is still
-    # publishable on the ADR 0008 terms -- official backend, linux, a driver.
+    # publishable on the publication policy's terms -- official backend, linux, a driver.
     assert default_backend().isaac_lab == "2.3.0"
     assert record.publishable is True
 
@@ -519,7 +519,7 @@ def test_an_unreadable_isaac_version_is_recorded_as_unread(
     assert record.isaac_lab_version == ""
     assert record.isaac_sim_version == ""
     # An unread Isaac version is not the one outcome the gate rejects; that is
-    # still the driver alone (ADR 0008).
+    # still the driver alone.
     assert record.publishable is True
 
 

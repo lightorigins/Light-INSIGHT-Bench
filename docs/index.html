@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>INSIGHT-Bench</title>
-<meta name="description" content="INSIGHT-Bench: object-goal navigation evaluated in NVIDIA Isaac Sim. 1,097 episodes, 210 held-out scenes, five instruction types by five scene classes.">
+<meta name="description" content="INSIGHT-Bench: object-goal navigation evaluated in NVIDIA Isaac Sim. 1,026 episodes, 208 held-out scenes, five instruction types by five scene classes.">
 <meta property="og:title" content="INSIGHT-Bench">
-<meta property="og:description" content="Object-goal navigation evaluated in NVIDIA Isaac Sim. 1,097 episodes, 210 held-out scenes.">
+<meta property="og:description" content="Object-goal navigation evaluated in NVIDIA Isaac Sim. INSIGHT-Bench v2: 1,026 episodes, 208 held-out scenes.">
 <!-- The radar is not rendered on the page; it is here only as the link-preview
      card, which is the sole reason static/images/insight_radar.png still ships. -->
 <meta property="og:image" content="static/images/insight_radar.png">
@@ -19,13 +19,28 @@
   <div class="wrap">
     <h1>INSIGHT-Bench</h1>
     <p class="tagline">Object-goal navigation in NVIDIA Isaac Sim, scored so that a failure tells you <em>which</em> ability failed.</p>
-    <p class="facts"><strong>1,097</strong> episodes &middot; <strong>210</strong> held-out scenes &middot; <strong>5&times;5</strong> instruction &times; scene taxonomy &middot; forward RGB only</p>
-    <nav class="buttons">
+    <p class="facts"><strong>v2</strong> &middot; <strong>1,026</strong> episodes &middot; <strong>208</strong> held-out scenes &middot; <strong>5&times;5</strong> instruction &times; scene taxonomy &middot; single forward RGB camera by default</p>
+    <div class="linkrows">
+    <nav class="buttons model" aria-label="INSIGHT-Bench">
+      <span class="navlabel">INSIGHT-Bench</span>
       <a class="btn primary" href="#leaderboard">Leaderboard</a>
-      <a class="btn" href="https://arxiv.org/abs/2608.30935">arXiv</a>
-      <a class="btn" href="https://github.com/lightorigins/light-insight-bench">Code</a>
-      <a class="btn" href="https://huggingface.co/datasets/LightOriginsHQ/light-insight-bench">&#129303; Dataset</a>
+      <a class="btn" href="https://github.com/lightorigins/Light-INSIGHT-Bench">Code</a>
+      <a class="btn" href="https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench">&#129303; Dataset</a>
     </nav>
+    <nav class="buttons model" aria-label="LightNav-0.5">
+      <span class="navlabel">LightNav-0.5</span>
+      <a class="btn" href="https://www.lightorigins.com/en/blog/lightnav-0.5">Blog</a>
+      <a class="btn" href="https://github.com/lightorigins/LightNav-0.5">Code</a>
+      <a class="btn" href="https://huggingface.co/LightOriginsHQ/LightNav-0.5">&#129303; Model</a>
+    </nav>
+    <nav class="buttons model" aria-label="LightNav-0">
+      <span class="navlabel">LightNav-0</span>
+      <a class="btn" href="https://www.lightorigins.com/en/blog/lightnav-0">Blog</a>
+      <a class="btn" href="https://github.com/lightorigins/LightNav-0">Code</a>
+      <a class="btn" href="https://huggingface.co/LightOriginsHQ/LightNav-0">&#129303; Model</a>
+      <a class="btn" href="https://arxiv.org/abs/2608.30935">arXiv</a>
+    </nav>
+    </div>
   </div>
 </header>
 
@@ -54,20 +69,37 @@
   <table class="grid">
     <thead><tr><th>Scene type</th><th>Scenes</th><th>Episodes</th><th>Base</th><th>Direction</th><th>Relation</th><th>Extremum</th><th>Ordinal</th></tr></thead>
     <tbody>
-      <tr><td>Apartment</td><td>120</td><td>239</td><td>50</td><td>50</td><td>50</td><td>50</td><td>39</td></tr>
-      <tr><td>House</td><td>61</td><td>216</td><td>50</td><td>50</td><td>31</td><td>50</td><td>35</td></tr>
-      <tr><td>Commercial</td><td>10</td><td>195</td><td>42</td><td>40</td><td>30</td><td>50</td><td>33</td></tr>
-      <tr><td>Institution</td><td>11</td><td>219</td><td>50</td><td>49</td><td>32</td><td>50</td><td>38</td></tr>
-      <tr><td>Outdoor</td><td>8</td><td>228</td><td>45</td><td>50</td><td>50</td><td>50</td><td>33</td></tr>
-      <tr class="total"><td>Total</td><td>210</td><td>1,097</td><td>237</td><td>239</td><td>193</td><td>250</td><td>178</td></tr>
+      <tr><td>Apartment</td><td>118</td><td>233</td><td>50</td><td>49</td><td>49</td><td>47</td><td>38</td></tr>
+      <tr><td>House</td><td>61</td><td>200</td><td>49</td><td>49</td><td>27</td><td>40</td><td>35</td></tr>
+      <tr><td>Commercial</td><td>10</td><td>184</td><td>40</td><td>38</td><td>30</td><td>44</td><td>32</td></tr>
+      <tr><td>Institution</td><td>11</td><td>191</td><td>48</td><td>46</td><td>29</td><td>38</td><td>30</td></tr>
+      <tr><td>Outdoor</td><td>8</td><td>218</td><td>41</td><td>49</td><td>48</td><td>47</td><td>33</td></tr>
+      <tr class="total"><td>Total</td><td>208</td><td>1,026</td><td>228</td><td>231</td><td>183</td><td>216</td><td>168</td></tr>
     </tbody>
   </table>
   </div>
+  <p class="legend">Composition of INSIGHT-Bench v2. The archived v1 split had 1,097 episodes in 210 scenes.</p>
+</section>
+
+<section id="v2">
+  <h2>What changed in v2</h2>
+  <p>v2 (<code>insight-bench-v2@1.0.0</code>) is v1 with its instructions audited. Relative to v1's 1,097 episodes it
+  <strong>deletes 71 episodes</strong> and <strong>rewrites 189 instructions</strong>, and changes nothing else: every
+  kept episode has the same instruction type, scene class, success radius, start pose and goal point as in v1. A rewrite
+  corrects a direction, ordinal or extremum word that did not single out the target from the start pose; a deletion is an
+  episode no such rewrite could repair. Two scenes lose all their episodes, so v2 covers 208 scenes instead of 210, both
+  of them Apartment (120 &rarr; 118).</p>
+  <p>Every change, with the v1 and v2 wording side by side, is in
+  <a href="https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench/blob/main/insight_bench/v2/corrections.jsonl"><code>insight_bench/v2/corrections.jsonl</code></a>
+  on the Hub. v1 stays available, unchanged: switch the leaderboard below to v1, or read the
+  <a href="https://github.com/lightorigins/Light-INSIGHT-Bench/blob/main/results/insight-bench-v1.md">v1 archive</a>.
+  A v2 success rate is not comparable with a v1 one.</p>
 </section>
 
 <section id="protocol">
   <h2>One protocol for every policy</h2>
-  <p>Every policy is driven through the same deployment protocol. Nothing is per-model.</p>
+  <p>Every policy is driven through the same deployment protocol by default. Nothing in it is per-model; the one
+  published v2 row run differently, NavGPT-3, used four views and is labelled so on the leaderboard.</p>
   <div class="tablewrap">
   <table class="spec">
     <tbody>
@@ -93,15 +125,17 @@
       <tbody id="lb-body"></tbody>
     </table>
   </div>
-  <p class="legend">Success rate in percent, over the full 1,097-episode split. <strong>Bold</strong> is best in the
-  column, <u>underlined</u> is second best, computed over every policy whether or not its column is showing. Click a
-  column header to sort. The five scene-class columns are folded away by default &mdash; open them for the full
-  eleven-column breakdown.</p>
-  <p class="legend"><span class="tagdemo">published</span> is a number reported in the paper and not recomputed here.
+  <p class="legend">Success rate in percent by instruction type and scene class; SR is the success rate over the whole
+  split, SPL is success weighted by path length, NE the terminal distance to the goal in metres (lower is better).
+  <strong>Bold</strong> is best in the column, <u>underlined</u> is second best, computed over every policy whether or
+  not its column is showing. Click a column header to sort. The five scene-class columns are folded away by default
+  &mdash; open them for the full breakdown. v1 rows were published without SPL and NE.</p>
+  <p class="legend"><span class="tagdemo">published</span> is a number reported in the paper or the
+  <a href="https://www.lightorigins.com/en/blog/lightnav-0.5">LightNav-0.5 release</a> and not recomputed here.
   <span class="tagdemo verified">verified</span> was computed by this repository from an evidence pack that passed
-  <code>insight-bench verify</code>. A cell divides by the episodes of that type that were measurable; Avg. divides by
-  the whole 1,097-episode split. At most five episodes may fail to run before a submission is refused.
-  See <a href="https://github.com/lightorigins/light-insight-bench/blob/main/guides/submission.md">guides/submission.md</a> to add a
+  <code>insight-bench verify</code>. A cell divides by the episodes of that type that were measurable; SR divides by
+  the whole split. At most five episodes may fail to run before a submission is refused.
+  See <a href="https://github.com/lightorigins/Light-INSIGHT-Bench/blob/main/guides/submission.md">guides/submission.md</a> to add a
   row.</p>
 </section>
 
@@ -111,16 +145,16 @@
   reads the numbers out of the pack itself &mdash; so nothing on this table depends on a number anybody typed.</p>
 
   <ol class="steps">
-    <li><strong>Evaluate all 1,097 episodes.</strong> Every <code>scripts/eval_*.sh</code> builds the evidence pack and
+    <li><strong>Evaluate all 1,026 episodes</strong> of v2. Every <code>scripts/eval_*.sh</code> builds the evidence pack and
     prints the zip. How to install the harness and run a model is in the
-    <a href="https://github.com/lightorigins/light-insight-bench">repository README</a>; the episodes are on the Hub as
-    <a href="https://huggingface.co/datasets/LightOriginsHQ/light-insight-bench"><code>LightOriginsHQ/light-insight-bench</code></a>.</li>
-    <li><strong>Check it locally:</strong> <code>insight-bench verify runs/&lt;run&gt;/evidence-pack.zip</code> must
+    <a href="https://github.com/lightorigins/Light-INSIGHT-Bench">repository README</a>; the episodes are on the Hub as
+    <a href="https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench"><code>LightOriginsHQ/Light-INSIGHT-Bench</code></a>.</li>
+    <li><strong>Check it locally:</strong> <code>$ISAACLAB_DIR/isaaclab.sh -p -m insight_bench verify runs/&lt;run&gt;/evidence-pack.zip</code> must
     exit <code>0</code>. That is the same check CI repeats, on the same bytes.</li>
     <li><strong>Host the pack</strong> somewhere public and stable &mdash; a Hugging Face repository, a GitHub release
     asset, Zenodo. It must be fetchable over <code>https</code> without a login, and it must stay there: the pack is
     the evidence for the row.</li>
-    <li><strong>Open a pull request</strong> adding one file, <code>submissions/&lt;your-method&gt;.json</code>:</li>
+    <li><strong>Open a pull request</strong> adding one file, <code>submissions/v2/&lt;your-method&gt;.json</code>:</li>
   </ol>
 
 <pre><code>{
@@ -135,20 +169,28 @@
 }</code></pre>
 
   <p>CI then fetches the pack, refuses it unless the digest matches what you declared, runs <code>verify</code>, checks
-  the run is <code>insight-bench-v1@1.0.0</code> over all 1,097 episodes, scores it, and prints the row it earns. At
+  the run is <code>insight-bench-v2@1.0.0</code> over all 1,026 episodes, scores it, and prints the row it earns. At
   most five episodes may fail to evaluate &mdash; an unevaluated episode leaves its denominator, so a larger allowance
   would let dropping the hard ones buy a score. Green means a maintainer can merge without re-running anything, and
   merging rebuilds this table.</p>
 
   <p>The full contract &mdash; every refusal CI applies, how each cell is computed, and what this board does and does
-  not prove &mdash; is in <a href="https://github.com/lightorigins/light-insight-bench/blob/main/guides/submission.md">guides/submission.md</a>. Rows marked <span class="tagdemo">published</span> are
-  transcribed from their papers and carry no pack, which is why they are marked differently from a
+  not prove &mdash; is in <a href="https://github.com/lightorigins/Light-INSIGHT-Bench/blob/main/guides/submission.md">guides/submission.md</a>. Rows marked <span class="tagdemo">published</span> are
+  transcribed from their papers or release and carry no pack, which is why they are marked differently from a
   <span class="tagdemo verified">verified</span> run.</p>
 </section>
 
 <section id="citation">
   <h2>Citation</h2>
-  <pre><code id="bib">@misc{lightnav0,
+  <pre><code id="bib">@misc{lightorigins2026lightnav05,
+  title  = {LightNav-0.5: Scaling Real2Sim2Real with Code as World, Toward General Navigation in the Wild},
+  author = {{Light Origins}},
+  year   = {2026},
+  month  = dec,
+  url    = {https://www.lightorigins.com/en/blog/lightnav-0.5}
+}
+
+@misc{lightnav0,
   title  = {LightNav-0: Eliciting VLM Spatial Intelligence for Generalist Embodied Navigation},
   author = {Light Origins Team},
   year   = {2026},

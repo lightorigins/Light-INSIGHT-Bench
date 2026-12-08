@@ -1,0 +1,27 @@
+{
+  "method": "LightNav-0.5",
+  "code": "https://github.com/lightorigins/LightNav-0.5",
+  "weights": "https://huggingface.co/LightOriginsHQ/LightNav-0.5",
+  "adapter": "policies/lightnav05",
+  "provenance": "published",
+  "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+  "metrics": {
+    "instruction": {
+      "Base": 65.0,
+      "Direction": 84.0,
+      "Relation": 67.0,
+      "Extremum": 67.0,
+      "Ordinal": 62.0
+    },
+    "scene": {
+      "Apartment": 79.0,
+      "House": 76.0,
+      "Commercial": 65.0,
+      "Institution": 58.0,
+      "Outdoor": 68.0
+    },
+    "avg": 69.6,
+    "spl": 0.689,
+    "ne_m": 2.49
+  }
+}

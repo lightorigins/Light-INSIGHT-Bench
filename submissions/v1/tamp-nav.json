@@ -2,6 +2,7 @@
   "method": "TAMP-Nav",
   "code": "https://github.com/ZJU-OmniAI/Embodied-Navigator",
   "weights": "https://huggingface.co/UnderTides/Embodied-Navigator-7B-GRPO",
+  "adapter": "policies/embodied_navigator",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

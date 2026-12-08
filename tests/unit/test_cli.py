@@ -178,7 +178,7 @@ def test_run_defaults_to_the_published_suite_and_takes_both_run_dir_spellings() 
     base = ["run", "--episodes", "episodes.jsonl", "--scene-root", "scenes"]
 
     defaults = parser.parse_args(base)
-    assert defaults.benchmark == DEFAULT_BENCHMARK == "insight-bench-v1@1.0.0"
+    assert defaults.benchmark == DEFAULT_BENCHMARK == "insight-bench-v2@1.0.0"
     assert defaults.artifact_dir is None
     assert defaults.max_episodes is None
     assert defaults.vis is False
@@ -186,6 +186,16 @@ def test_run_defaults_to_the_published_suite_and_takes_both_run_dir_spellings() 
     assert parser.parse_args([*base, "--run-dir", "out"]).artifact_dir == Path("out")
     assert parser.parse_args([*base, "--artifact-dir", "out"]).artifact_dir == Path("out")
     assert parser.parse_args([*base, "--max-episodes", "3"]).max_episodes == 3
+
+
+def test_run_takes_a_shard_as_index_over_count() -> None:
+    parser = build_parser()
+    base = ["run", "--episodes", "episodes.jsonl", "--scene-root", "scenes"]
+    assert parser.parse_args(base).shard is None
+    assert parser.parse_args([*base, "--shard", "2/8"]).shard == (2, 8)
+    for bad in ("0/8", "9/8", "2", "a/b", "1/0"):
+        with pytest.raises(SystemExit):
+            parser.parse_args([*base, "--shard", bad])
 
 
 def test_run_refuses_vis_with_nowhere_to_persist_frames(

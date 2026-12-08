@@ -178,7 +178,7 @@
       "type": "object"
     }
   },
-  "$id": "https://openvln.org/schemas/v1/run-result.schema.json",
+  "$id": "urn:insight-bench:legacy:v1:run-result",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {

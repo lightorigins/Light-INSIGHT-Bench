@@ -42,8 +42,8 @@ def test_the_script_parses(script: Path) -> None:
 def sandbox(tmp_path: Path) -> dict[str, str]:
     """The least on disk that lets a dry run get past its precondition checks."""
     data = tmp_path / "data"
-    (data / "insight_bench" / "v1").mkdir(parents=True)
-    (data / "insight_bench" / "v1" / "episodes.jsonl").write_text("{}\n", encoding="utf-8")
+    (data / "insight_bench" / "v2").mkdir(parents=True)
+    (data / "insight_bench" / "v2" / "episodes.jsonl").write_text("{}\n", encoding="utf-8")
     (data / "scenes").mkdir()
     isaac = tmp_path / "isaac"
     isaac.mkdir()
@@ -94,8 +94,8 @@ def test_a_dry_run_derives_the_published_coordinate_and_data_layout(
     # The coordinate and the path layout are the two things a reader copies out
     # of the README, and they are derived rather than written down, so a change
     # to either would otherwise show up only on a real run.
-    assert "suite=insight-bench-v1@1.0.0" in output
-    assert "insight_bench/v1/episodes.jsonl" in output
+    assert "suite=insight-bench-v2@1.0.0" in output
+    assert "insight_bench/v2/episodes.jsonl" in output
     assert "would start:" in output and "would run:" in output
 
 
@@ -116,6 +116,14 @@ def test_a_dry_run_keeps_the_two_sides_in_their_own_interpreters(
     assert "isaaclab.sh" not in start
     assert "isaaclab.sh -p -m insight_bench run" in run
     assert "--policy-url http://127.0.0.1:" in run
+
+
+def test_a_shard_passes_through_and_keeps_its_own_result_file(sandbox: dict[str, str]) -> None:
+    sandbox["SHARD"] = "2/8"
+    output = _dry_run("eval_lightnav0.sh", sandbox)
+    run = next(line for line in output.splitlines() if "would run:" in line)
+    assert "--shard 2/8" in run
+    assert "run-result.shard-2-of-8.json" in run
 
 
 def test_a_dry_run_starts_no_process_and_makes_no_run_directory(sandbox: dict[str, str]) -> None:
@@ -207,7 +215,7 @@ def test_a_dry_run_says_so_when_the_preconditions_it_can_check_pass(
 def test_a_baseline_that_loads_through_upstream_is_told_where_it_is(
     script: str, sandbox: dict[str, str]
 ) -> None:
-    """Three policies need `--opt upstream_repo` and no recipe supplied it.
+    """These three policies need `--opt upstream_repo` and no recipe supplied it.
 
     They raise "needs --opt upstream_repo=<path>; it has no public default"
     seconds into a run, on the model side, with the GPU already held. The
@@ -218,6 +226,17 @@ def test_a_baseline_that_loads_through_upstream_is_told_where_it_is(
     start = next(line for line in output.splitlines() if "would start:" in line)
 
     assert f"--opt upstream_repo={sandbox['UPSTREAM_REPO']}" in start
+
+
+def test_simplevln_puts_its_vllm_child_on_a_port_derived_from_port(
+    sandbox: dict[str, str],
+) -> None:
+    sandbox["PORT"] = "18100"
+    output = _dry_run("eval_simplevln.sh", sandbox)
+    start = next(line for line in output.splitlines() if "would start:" in line)
+
+    assert "--opt child_port=18103" in start
+    assert "also runs a child service on port 18103" in output
 
 
 def test_a_caller_can_still_override_the_upstream_option(sandbox: dict[str, str]) -> None:

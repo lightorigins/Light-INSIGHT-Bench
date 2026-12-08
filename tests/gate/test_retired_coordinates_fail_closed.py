@@ -83,8 +83,8 @@ RETIRED_IDS = (
 #: with no coordinate is how one comes back.
 RETIRED_RUNNERS = ("deterministic-json-v1", "isaac-camera-walk-v1")
 
-#: The one coordinate this distribution publishes.
-PUBLISHED = "insight-bench-v1@1.0.0"
+#: The coordinates this distribution publishes, one per benchmark id.
+PUBLISHED = ("insight-bench-v1@1.0.0", "insight-bench-v2@1.0.0")
 
 
 @pytest.mark.parametrize("coordinate", RETIRED)
@@ -170,6 +170,7 @@ def test_the_published_catalog_is_exactly_the_insight_bench():
     registry = Registry.load()
     assert [manifest.coordinate for manifest in registry.public_catalog()] == [
         "insight-bench-v1@1.0.0",
+        "insight-bench-v2@1.0.0",
     ]
     for manifest in registry.public_catalog():
         assert not is_internal_fixture(manifest), manifest.coordinate
@@ -203,14 +204,17 @@ def test_the_bare_id_resolves_to_the_published_version():
     """
     registry = Registry.load()
     published = [manifest.coordinate for manifest in registry.public_catalog()]
-    assert published == [PUBLISHED], published
-
-    benchmark_id, version = PUBLISHED.split("@")
-    assert registry.get(benchmark_id).coordinate == PUBLISHED
+    assert published == list(PUBLISHED), published
 
     from insight_bench.registry import builtin_registry_root
 
-    versions = sorted(
-        path.name for path in (builtin_registry_root() / benchmark_id).iterdir() if path.is_dir()
-    )
-    assert versions == [version], versions
+    for coordinate in PUBLISHED:
+        benchmark_id, version = coordinate.split("@")
+        assert registry.get(benchmark_id).coordinate == coordinate
+
+        versions = sorted(
+            path.name
+            for path in (builtin_registry_root() / benchmark_id).iterdir()
+            if path.is_dir()
+        )
+        assert versions == [version], versions

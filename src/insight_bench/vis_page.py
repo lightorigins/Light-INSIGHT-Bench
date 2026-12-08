@@ -18,7 +18,7 @@ There is deliberately no CSP ``<meta>``: a ``file://`` document has an opaque
 origin, so ``img-src 'self'`` matches nothing and would silently stop every
 frame from loading with no console explanation.
 
-Layout follows the information design of an internal run-result page; no code,
+Layout follows the information design of an earlier run-result page; no code,
 CSS or SVG from it is reproduced here.
 """
 
@@ -731,7 +731,7 @@ td.r-error { color: var(--warn); }
     });
   }
 
-  // A checkbox dropdown per filterable column: the affordance the internal
+  // A checkbox dropdown per filterable column: the affordance an earlier
   // episode browser uses. Nothing ticked and everything ticked are the same
   // state -- not filtering -- so ticking the last box clears the filter instead
   // of leaving one that excludes nothing.

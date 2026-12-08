@@ -3,22 +3,28 @@
 <div align="center">
 
 [![Leaderboard](https://img.shields.io/badge/Leaderboard-2b7489?style=flat)](https://lightorigins.github.io/Light-INSIGHT-Bench/)
-[![Dataset](https://img.shields.io/badge/🤗%20Dataset-INSIGHT--Bench-yellow.svg)](https://huggingface.co/datasets/LightOriginsHQ/light-insight-bench)
-[![arXiv](https://img.shields.io/badge/arXiv-2608.30935-b31b1b.svg)](https://arxiv.org/abs/2608.30935)
+[![Dataset](https://img.shields.io/badge/🤗%20Dataset-INSIGHT--Bench-yellow.svg)](https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.11-3776AB.svg)](pyproject.toml)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 
 </div>
 
 INSIGHT-Bench evaluates language-guided object-goal navigation from monocular RGB observations in Isaac Sim.
 It uses five scene classes and five instruction types to break down navigation performance beyond an aggregate score.
 
-This evaluation release for [LightNav-0](https://github.com/lightorigins/LightNav-0) provides the 1,097-episode split,
-an Isaac Lab runner, adapters for seven policies, offline run reports, and evidence packing for submissions.
+This evaluation release for [LightNav-0.5](https://www.lightorigins.com/en/blog/lightnav-0.5) and
+[LightNav-0](https://www.lightorigins.com/en/blog/lightnav-0) provides **INSIGHT-Bench v2 — 1,026 episodes in 208 scenes**, an
+Isaac Lab runner, adapters for ten policies, offline run reports, and evidence packing for submissions.
+
+**LightNav-0.5:** [Blog](https://www.lightorigins.com/en/blog/lightnav-0.5) ·
+[Code](https://github.com/lightorigins/LightNav-0.5) · [Model](https://huggingface.co/LightOriginsHQ/LightNav-0.5)<br>
+**LightNav-0:** [Blog](https://www.lightorigins.com/en/blog/lightnav-0) ·
+[Code](https://github.com/lightorigins/LightNav-0) · [Model](https://huggingface.co/LightOriginsHQ/LightNav-0) ·
+[arXiv](https://arxiv.org/abs/2608.30935)
 
 ## 🏡 About
 
-1,097 episodes in 210 held-out scenes. Every episode carries two labels, fixed when it is built, and together they turn
+**1,026 episodes in 208 held-out scenes** (v2). Every episode carries two labels, fixed when it is built, and together they turn
 one success rate into a diagnosis.
 
 <div align="center">
@@ -37,18 +43,34 @@ cells expose the interaction the aggregate hides.
 
 | Scene type | Scenes | Episodes | Base | Direction | Relation | Extremum | Ordinal |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Apartment | 120 | 239 | 50 | 50 | 50 | 50 | 39 |
-| House | 61 | 216 | 50 | 50 | 31 | 50 | 35 |
-| Commercial | 10 | 195 | 42 | 40 | 30 | 50 | 33 |
-| Institution | 11 | 219 | 50 | 49 | 32 | 50 | 38 |
-| Outdoor | 8 | 228 | 45 | 50 | 50 | 50 | 33 |
-| **Total** | **210** | **1,097** | **237** | **239** | **193** | **250** | **178** |
+| Apartment | 118 | 233 | 50 | 49 | 49 | 47 | 38 |
+| House | 61 | 200 | 49 | 49 | 27 | 40 | 35 |
+| Commercial | 10 | 184 | 40 | 38 | 30 | 44 | 32 |
+| Institution | 11 | 191 | 48 | 46 | 29 | 38 | 30 |
+| Outdoor | 8 | 218 | 41 | 49 | 48 | 47 | 33 |
+| **Total** | **208** | **1,026** | **228** | **231** | **183** | **216** | **168** |
 
-Every policy is driven through one shared deployment protocol. Nothing here is per-model.
+### What changed in v2
+
+v2 (`insight-bench-v2@1.0.0`) is v1 with its instructions audited. Relative to v1's 1,097 episodes it **deletes 71
+episodes** and **rewrites 189 instructions**, and changes nothing else: every kept episode has the same `instr_type`,
+`scene_class`, success radius, start pose and goal point as in v1. A rewrite corrects a direction, ordinal or extremum
+word that did not single out the target from the start pose (three also rename the object noun); a deletion is an episode
+no such rewrite could repair. Two scenes lose all their episodes, so v2 covers 208 scenes instead of 210, both of them
+Apartment (120 → 118).
+
+Every deletion and every rewrite, with the v1 and v2 wording side by side, is listed in
+[`insight_bench/v2/corrections.jsonl`](https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench/blob/main/insight_bench/v2/corrections.jsonl)
+on the Hub. v1 itself is archived, unchanged: see [Previous versions](#previous-versions).
+
+Every policy is driven through one shared deployment protocol, a single forward RGB camera by default. A model may
+instead declare its own camera set (see [Evaluate your own model](#evaluate-your-own-model)), and a leaderboard row then
+names that observation configuration: the one published v2 row run differently, NavGPT-3, used four views and says so in
+the [Results](#results) table.
 
 | | |
 | :--- | :--- |
-| Observation | forward-facing monocular RGB, 480x270 — no depth, no odometry, no panorama |
+| Observation | forward-facing monocular RGB, 480x270 by default — no depth, no odometry, no panorama |
 | Field of view | 120° horizontal |
 | Camera height | 1.0 m |
 | Action budget | 300 actions per episode |
@@ -90,8 +112,8 @@ About 110 GB once the extension cache is populated, and an NVIDIA GPU must be pr
 `ISAAC_DIR=/where/there/is/room bash scripts/setup_isaac_env.sh` does all of this into one directory instead, and prints
 the `ISAACLAB_DIR` to export.
 
-Any Isaac Lab 2.2 or newer on Isaac Sim 5.1.0 works; 2.3.2 is the current patch of the line Isaac Sim 5.1 shipped with,
-and is what the reference runs behind this repository were produced on, with driver 535.216.03. The runtime you actually
+Isaac Lab 2.3.2 on Isaac Sim 5.1.0 is the tested combination: the current patch of the line Isaac Sim 5.1 shipped with,
+and what the reference runs behind this repository were produced on, with driver 535.216.03. The runtime you actually
 used is recorded in every run result, so a leaderboard row always says which one produced it — as the `isaaclab`
 package version rather than the release name, because the package is what a running process can ask: 2.3.2 reports
 `0.54.2`, 2.2.1 reports `0.46.3`.
@@ -99,7 +121,7 @@ package version rather than the release name, because the package is what a runn
 ### 2. This repository
 
 ```bash
-git clone https://github.com/lightorigins/light-insight-bench.git && cd light-insight-bench
+git clone https://github.com/lightorigins/Light-INSIGHT-Bench.git && cd Light-INSIGHT-Bench
 export EVAL_DIR=$PWD
 # From step 1. If you already had Isaac Lab, export these three yourself:
 #   export ISAACLAB_DIR=<path/to/IsaacLab>
@@ -109,9 +131,9 @@ $ISAACLAB_DIR/isaaclab.sh -p -m pip install -e .
 $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench --version
 ```
 
-That prints `insight-bench 0.2.0`. Both spellings are deliberate and neither is interchangeable:
+That prints `insight-bench` and its version. Both spellings are deliberate and neither is interchangeable:
 `insight_bench` with an underscore is the Python package, so it is what `import` and `python -m` take;
-`insight-bench` with a hyphen is the command and the distribution, and `insight-bench-v1` is the
+`insight-bench` with a hyphen is the command and the distribution, and `insight-bench-v2` is the
 benchmark's published coordinate, where a hyphen is the only legal separator. One Isaac Lab serves one checkout: the editable install replaces any previous one, so
 two clones sharing an `ISAACLAB_DIR` take turns rather than coexist. Every command below uses the `isaaclab.sh -p -m` form, because the console script the
 install creates lives in Isaac Lab's own `bin`, not on your `PATH`.
@@ -123,19 +145,24 @@ use a recent version). It is not gated and requires no token:
 
 ```bash
 export DATA_DIR=$EVAL_DIR/data
-hf download LightOriginsHQ/light-insight-bench --repo-type dataset --local-dir $DATA_DIR
+hf download LightOriginsHQ/Light-INSIGHT-Bench --repo-type dataset --local-dir $DATA_DIR
 ```
 
-It includes the episode file and **10 converted Habitat-GS scenes**, the only ones whose licence permits
-redistribution. Obtain and convert the other **200 scenes** under their own licences:
+It includes the v2 episode file (`insight_bench/v2/episodes.jsonl`, the default), the archived v1 one, and **10 converted
+Habitat-GS scenes**, the only ones whose licence permits redistribution. Obtain and convert the other **198 scenes** v2
+uses under their own licences. The download is about 2.5 GiB, nearly all of it those ten stages.
+
+**A run needs every scene.** `run`, and every `scripts/eval_*.sh` on top of it, checks every scene asset the suite references before it
+starts and refuses if any is missing — a five-episode smoke run included, and the first episodes are HM3D. The ten
+bundled scenes let you load and inspect episodes; they do not make a partial run.
 
 | Source | Scenes | Where to get them | Licence |
 | :--- | ---: | :--- | :--- |
 | `habitat_gs` | 10 | already converted, in the episode package. Upstream: <https://huggingface.co/datasets/RukawaY/gs_scenes> | Apache-2.0; attribution required |
 | `interiorgs` | 75 | <https://huggingface.co/datasets/spatialverse/SAGE-3D_InteriorGS_usdz> | CC BY-NC 4.0, non-commercial |
-| `hm3d` | 73 | <https://matterport.com/habitat-matterport-3d-research-dataset> | academic EULA, access request required |
-| `mp3d` | 52 | <https://niessner.github.io/Matterport/> | Matterport3D Terms of Use, signed |
-| **Total** | **210** | | |
+| `hm3d` | 72 | <https://matterport.com/habitat-matterport-3d-research-dataset> | academic EULA, access request required |
+| `mp3d` | 51 | <https://niessner.github.io/Matterport/> | Matterport3D Terms of Use, signed |
+| **Total** | **208** | | |
 
 [guides/scenes.md](guides/scenes.md) lists every scene by id, under the scene class it is labelled with and the
 source it comes from.
@@ -146,13 +173,13 @@ property can stand in for: that a scene's own episode start poses land inside it
 [Obtain and convert the scenes](guides/scene-conversion.md) covers where each source starts, the InteriorGS download
 and the coordinate wrapper it needs, and the directory layout `--scene-root` expects.
 
-Then check what you have, before you need a GPU. This verifies the episode file against its pinned digest and names
-every missing scene; it starts no simulator, which also means it cannot tell you a scene renders. `isaaclab.sh -p`
+Then check what you have, before you need a GPU. This verifies the episode file against its pinned digest, counts every
+missing scene asset and names the first 20; it starts no simulator, which also means it cannot tell you a scene renders. `isaaclab.sh -p`
 prints a banner ahead of the JSON, so strip everything before the first `{` before piping to `jq`.
 
 ```bash
 $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench check-data \
-  --episodes $DATA_DIR/insight_bench/v1/episodes.jsonl --scene-root $DATA_DIR/scenes
+  --episodes $DATA_DIR/insight_bench/v2/episodes.jsonl --scene-root $DATA_DIR/scenes
 ```
 
 ## 🧪 Evaluation
@@ -184,6 +211,29 @@ without the hook, health defaults to `true`.
 See the [policy reference](policies/README.md) for interface details, and
 [run checks](guides/running-a-model.md#sanity-check-a-run-before-you-believe-it) before interpreting a result.
 
+`MAX_EPISODES=5` in front of any command below is a smoke run that finishes in minutes and proves the wire end to
+end; the script prints the success rate (as a fraction: `0.8000` is 80%), the path of `vis.html` and the path of the
+evidence zip when it is done.
+
+### LightNav-0.5
+
+Install the model in its own environment, then evaluate:
+
+```bash
+git clone https://github.com/lightorigins/LightNav-0.5.git && cd LightNav-0.5
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -e ".[vllm]"
+hf download LightOriginsHQ/LightNav-0.5 --local-dir checkpoints/LightNav-0.5
+
+cd $EVAL_DIR
+MODEL_PATH=<path/to/LightNav-0.5>/checkpoints/LightNav-0.5 \
+MODEL_PYTHON=<path/to/LightNav-0.5>/.venv/bin/python \
+bash scripts/eval_lightnav05.sh
+```
+
+Every rendered frame enters the model's history, and the model is asked on one decision in three: the two decisions
+in between execute the next poses of its last plan. `POLICY_OPTS="--opt execute_chunk=1"` asks it on every decision.
+
 ### LightNav-0
 
 Install the model in its own environment, then evaluate:
@@ -200,16 +250,17 @@ MODEL_PYTHON=<path/to/LightNav-0>/.venv/bin/python \
 bash scripts/eval_lightnav0.sh
 ```
 
-`MAX_EPISODES=5` in front of that is a smoke run that finishes in minutes and proves the wire end to end; the
-script prints SR, the path of `vis.html` and the path of the evidence zip when it is done.
-
 [Running a model, and trusting the result](guides/running-a-model.md) has the rest: the options every script takes,
-how to budget a full run from a smoke run, how to resume an interrupted one, and the four checks worth running before
+how to budget a full run from a smoke run, how to split one run across several cards, how to resume an interrupted one, and the four checks worth running before
 you believe a number.
+
+**Running it yourself**, on Isaac Lab with this repository, may give scores a few points away from the
+[Results](#results) table: the policies sample, and the simulator and GPU you run on are not the ones the published
+numbers came from.
 
 ### Open-source baselines
 
-Six policies, in the order of the paper's table. Each `setup_*_env.sh` builds that model's own virtual environment, clones
+Eight open-source policies: the six of the LightNav-0 paper's v1 table, in its order, then NavGPT-3 and SimpleVLN. Each `setup_*_env.sh` builds that model's own virtual environment, clones
 its upstream repository at a pinned commit, and prints the exact weight-download command.
 
 **JanusVLN** — dual implicit memory decoupling semantics from spatiality ([arXiv:2509.22548](https://arxiv.org/abs/2509.22548)). Shared forward stream, unmodified.
@@ -254,7 +305,7 @@ MODEL_PATH=<path/to/Embodied-Navigator-7B-GRPO> bash scripts/eval_embodied_navig
 ```
 
 **InternVLA-N1** — a dual-system navigation foundation model with learned latent plans
-([project page](https://internrobotics.github.io/internvla-n1.github.io/)). Driven RGB-only, with a constant depth plane —
+([InternNav](https://github.com/InternRobotics/InternNav)). Driven RGB-only, with a constant depth plane —
 which does not mean no depth model: read on.
 
 ```bash
@@ -277,6 +328,32 @@ bash scripts/setup_streamvln_env.sh
 MODEL_PATH=<path/to/StreamVLN> bash scripts/eval_streamvln.sh
 ```
 
+**NavGPT-3** — a Qwen3-VL VLA answering eight cumulative poses from a multi-view RGB history
+([metacognitionai/NavGPT-3](https://github.com/metacognitionai/NavGPT-3)). Not in the paper's table. Only the VLA
+runs, without the NavGPT-3 planner, on its native **four views**: `front`, `right`, `back`, `left`, each 400x400 at
+120° HFOV from 1.25 m, rendered from the same pose every step. This is a declared camera set, not the default front
+camera; `--opt cameras=front` runs it on the benchmark's single front camera instead. The second of its eight poses is
+executed, and it stops on two consecutive answers that end within 0.25 m and 30°. The source is Apache-2.0 (`navgpt/vla/{api,navigation,images}.py`
+are MIT); the weights are **AGPL-3.0**.
+
+```bash
+bash scripts/setup_navgpt3_env.sh
+hf download Metacognition-AI/NavGPT3-8B --local-dir $EVAL_DIR/checkpoints/NavGPT3-8B
+MODEL_PATH=$EVAL_DIR/checkpoints/NavGPT3-8B bash scripts/eval_navgpt3.sh
+```
+
+**SimpleVLN** — a VLM that answers in words ([simplevln/SimpleVLN](https://github.com/simplevln/SimpleVLN)). Not in the paper's table. Following upstream's agent, each reply's first two
+sub-actions expand into at most 3 primitives each (0.25 m forward, 15° turn, stop), and one primitive executes per
+decision. The model is asked again when none are left. The policy serves the weights from a vLLM child process on
+`PORT+3`.
+
+```bash
+bash scripts/setup_simplevln_env.sh
+hf download honglyhly/SimpleVLN_Qwen35_9B_RL --local-dir $EVAL_DIR/checkpoints/SimpleVLN_Qwen35_9B_RL
+MODEL_PATH=$EVAL_DIR/checkpoints/SimpleVLN_Qwen35_9B_RL bash scripts/eval_simplevln.sh
+```
+
+
 | Model | Python | torch | Upstream repo | Weights |
 | :--- | :--- | :--- | :--- | :--- |
 | JanusVLN | 3.9 | 2.5.0 | [MIV-XJTU/JanusVLN](https://github.com/MIV-XJTU/JanusVLN) | [`misstl/JanusVLN_Extra`](https://modelscope.cn/models/misstl/JanusVLN_Extra) (ModelScope) |
@@ -285,52 +362,34 @@ MODEL_PATH=<path/to/StreamVLN> bash scripts/eval_streamvln.sh
 | TAMP-Nav | 3.10 | 2.6.0 | [ZJU-OmniAI/Embodied-Navigator](https://github.com/ZJU-OmniAI/Embodied-Navigator) | [`UnderTides/Embodied-Navigator-7B-GRPO`](https://huggingface.co/UnderTides/Embodied-Navigator-7B-GRPO) |
 | InternVLA-N1 | 3.9 | 2.6.0 | [InternRobotics/InternNav](https://github.com/InternRobotics/InternNav) | [`InternRobotics/InternVLA-N1-DualVLN`](https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN) |
 | StreamVLN | 3.9 | 2.1.2 | [InternRobotics/StreamVLN](https://github.com/InternRobotics/StreamVLN) | [`mengwei0427/StreamVLN_Video_qwen_1_5_r2r_rxr_envdrop_scalevln_v1_3`](https://huggingface.co/mengwei0427/StreamVLN_Video_qwen_1_5_r2r_rxr_envdrop_scalevln_v1_3) |
+| NavGPT-3 (VLA, four views) | 3.11 | 2.6.0 | [metacognitionai/NavGPT-3](https://github.com/metacognitionai/NavGPT-3) | [`Metacognition-AI/NavGPT3-8B`](https://huggingface.co/Metacognition-AI/NavGPT3-8B) (AGPL-3.0) |
+| SimpleVLN | 3.11 | 2.10.0 (vLLM 0.18.0) | [simplevln/SimpleVLN](https://github.com/simplevln/SimpleVLN) | [`honglyhly/SimpleVLN_Qwen35_9B_RL`](https://huggingface.co/honglyhly/SimpleVLN_Qwen35_9B_RL) |
 
 ### Results
 
-Fine-grained success rate: the first five columns group episodes by instruction type, the next five by scene type. **Bold**
-and <u>underlined</u> denote best and second best.
+INSIGHT-Bench v2, all 1,026 episodes. SR is the success rate (%) over the whole split, SPL is success weighted by path
+length and NE the terminal distance to the goal in metres (lower is better); **Code here** links each model's inference
+adapter in this repository. The ten columns after it are success rate (%) by instruction type, then by scene class. **Bold** and <u>underlined</u> denote best and second best. These are
+the numbers published with [LightNav-0.5](https://www.lightorigins.com/en/blog/lightnav-0.5); the blog names five of the
+columns differently — Basic, Directional, Spatial relation, Superlative and Institutional are this repository's Base,
+Direction, Relation, Extremum and Institution. Column key: Dir. Direction, Rel. Relation, Ext. Extremum, Ord. Ordinal,
+Apt. Apartment, Com. Commercial, Inst. Institution, Out. Outdoor.
 
-<div align="center">
-<img src="assets/insight_radar.png" alt="Success rate by instruction type and by scene type, LightNav-0 against six open-source policies" width="95%"/>
-</div>
+| Method | SR | SPL | NE ↓ | Code here | Base | Dir. | Rel. | Ext. | Ord. | Apt. | House | Com. | Inst. | Out. |
+| :--- | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uni-NaVid | 25.0 | 0.217 | 4.78 | [adapter](policies/uni_navid/) | 33 | 30 | 21 | 21 | 15 | 39 | 31 | 24 | 15 | 13 |
+| InternVLA-N1 | 13.7 | 0.132 | 5.06 | [adapter](policies/internvla_n1/) | 17 | 14 | 16 | 9 | 13 | 21 | 22 | 15 | 6 | 5 |
+| JanusVLN | 27.7 | 0.256 | 4.82 | [adapter](policies/janusvln/) | 29 | 29 | 31 | 23 | 27 | 38 | 38 | 29 | 17 | 16 |
+| NavGPT-3 (four views) | 31.7 | 0.329 | 3.69 | [adapter](policies/navgpt3/) | 48 | 39 | 29 | 27 | 26 | 47 | 36 | 37 | 25 | 24 |
+| SimpleVLN | 48.3 | 0.459 | <u>2.84</u> | [adapter](policies/simplevln/) | <u>60</u> | 52 | 54 | 38 | 36 | 53 | 52 | 47 | 39 | <u>50</u> |
+| LightNav-0 | <u>58.4</u> | <u>0.565</u> | 3.01 | [adapter](policies/lightnav0/) | 56 | <u>73</u> | <u>57</u> | <u>50</u> | <u>53</u> | <u>71</u> | <u>69</u> | <u>51</u> | <u>51</u> | 48 |
+| **LightNav-0.5** | **69.6** | **0.689** | **2.49** | [adapter](policies/lightnav05/) | **65** | **84** | **67** | **67** | **62** | **79** | **76** | **65** | **58** | **68** |
 
-**Success rate by instruction type and by scene type**, on a shared 0-70 scale. LightNav-0 is the thick blue outline; the
-six baselines are thin. The numbers are the table below.
-
-| Method | Base | Direction | Relation | Extremum | Ordinal | Apartment | House | Commercial | Institution | Outdoor | Avg. |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| JanusVLN | 32.5 | 28.5 | <u>28.5</u> | 22.0 | <u>25.8</u> | <u>39.7</u> | 35.2 | <u>26.7</u> | <u>18.3</u> | <u>16.7</u> | <u>27.4</u> |
-| NaVid | <u>37.6</u> | <u>29.7</u> | 18.7 | <u>22.4</u> | 24.2 | 37.7 | <u>39.8</u> | 24.6 | <u>18.3</u> | 13.6 | 26.9 |
-| Uni-NaVid | 32.9 | 29.3 | 21.8 | 16.8 | 19.7 | 39.3 | 28.7 | 23.1 | 15.5 | 14.0 | 24.3 |
-| TAMP-Nav | 18.1 | 14.2 | 17.6 | 10.8 | 20.8 | 26.8 | 18.5 | 15.9 | 9.6 | 8.3 | 16.0 |
-| InternVLA-N1 | 18.1 | 13.0 | 9.8 | 8.4 | 7.9 | 12.1 | 19.0 | 12.3 | 7.8 | 7.5 | 11.7 |
-| StreamVLN | 15.6 | 9.6 | 14.5 | 8.0 | 10.7 | 19.7 | 15.7 | 12.8 | 4.1 | 5.3 | 11.6 |
-| **LightNav-0** | **45.1** | **57.7** | **37.8** | **37.2** | **38.2** | **61.1** | **50.5** | **42.1** | **29.2** | **34.2** | **43.7** |
-
-<div align="center">
-<img src="assets/insight_bench_matrix.png" alt="Joint scene-instruction capability matrix of LightNav-0, per-cell success rate over evaluated episodes" width="85%"/>
-</div>
-
-**Joint scene–instruction capability matrix of LightNav-0 on the INSIGHT-Bench evaluation split.** The caption below is the published figure's own, describing the published measurement. Your own matrix will put its best cell elsewhere. Each cell reports SR and
-successful episodes over evaluated episodes. Warm cells fall below the overall SR of 43.66%, cool cells exceed it;
-saturation encodes the magnitude of that deviation on the colorbar scale, and thin borders mark row, column and overall
-totals. The bottom-right cell is the aggregate result (479/1,097); the best and worst intersections are House–Direction
-(74.0%, 37/50) and Institution–Extremum (18.0%, 9/50).
-
-#### What this repository measures for the same model
-
-The table above is the published measurement. The row below is what this repository measured, running the released
-LightNav-0 checkpoint over all 1,097 episodes of the pinned episode file on one L20, with the commands in this README:
-
-| | Base | Direction | Relation | Extremum | Ordinal | Apartment | House | Commercial | Institution | Outdoor | Avg. |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| published | 45.1 | 57.7 | 37.8 | 37.2 | 38.2 | 61.1 | 50.5 | 42.1 | 29.2 | 34.2 | 43.7 |
-| this repository | 50.2 | 55.6 | 41.7 | 34.4 | 42.1 | 65.7 | 51.9 | 39.0 | 31.7 | 34.6 | 44.9 |
-
-SPL 0.431, NE 3.91 m, mean stop step 57.3, on episodes whose digest matches the pin.
-
-**Expect your own numbers to move.** The policy samples, so no two runs agree episode for episode.
+This repository ships adapters for ten policies; all seven rows in this table have one (NaVid, StreamVLN and
+Embodied-Navigator are on the v1 board). NavGPT-3 was run with four camera views rather than the
+single forward camera of the shared protocol, so its row is not a like-for-like comparison; `policies/navgpt3` declares
+the same four views by default. The same rows, sortable, are on the [leaderboard](https://lightorigins.github.io/Light-INSIGHT-Bench/).
+The v1 results, including the paper's table, are in [Previous versions](#previous-versions).
 
 ### Evaluate your own model
 
@@ -343,6 +402,11 @@ Set a real `model_id` (placeholder identities are refused), load weights once in
 - `reset(instruction)`: start the episode and clear history.
 - `act(rgb)`: receive a `(270, 480, 3)` uint8 RGB frame at 120° FOV and return a `Step`.
 - `finish()`: release per-episode state.
+
+A model trained on other cameras can override `cameras()` to declare a set — name, resolution, HFOV, lens height and yaw
+per view, all rendered from the same pose — and is then called as `act(rgb, views={name: frame})`. The run records the
+set, so its scores never mix with single-camera ones; the [policy reference](policies/README.md#declaring-a-camera-set)
+has the details. Without the override nothing changes.
 
 Return `Step.primitives(["forward", "left", "right"])` for moves at `forward_m` / `turn_deg`,
 `Step.waypoints([(forward_m, lateral_m, yaw_rad), ...])` for explicit motion, or `Step.stop()` for arrival.
@@ -364,8 +428,9 @@ card. What it reports, what it does not prove, and how to point it at a baseline
 ### Visualize a run
 
 A run keeps camera frames by default; `VIS=0` in front of any `eval_*.sh` turns that off. With frames on a full suite
-**refuses to start unless about 7.5 GB is free** where `--run-dir` points, and typically writes 1–4 GB of it. Size the
-disk on 7.5 GB, not on what it writes.
+**refuses to start unless about 7 GB is free** where `--run-dir` points; the full v2 runs of LightNav-0 and LightNav-0.5
+each wrote about 0.6 GB of frames and traces. Size the disk on the 7 GB, not on what a run writes. A declared camera set keeps every view, so the reservation grows with the pixels
+rendered: NavGPT-3's four 400x400 views need about 33 GB free.
 
 ```bash
 $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench vis runs/<run>
@@ -380,7 +445,9 @@ $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench vis runs/<run>
 That writes one offline HTML page, `runs/<run>/vis.html`: the two taxonomy radars and the 5x5 matrix, a per-episode table
 you can sort, filter and resize from its own headers, and a step-by-step replay of every episode that left a trace. The
 page needs no server, but it is not a single file — it references the camera frames where they sit in the run directory,
-which keeps a 1,097-episode page around 6 MB instead of a gigabyte. Move the page and take `<episode-id>/frames/` with it.
+which keeps a full-suite page around 6 MB instead of a gigabyte. Move the page and take `<episode-id>/frames/` with it.
+With a declared camera set the replay shows the `front` view (the first one when none is named `front`); the other
+views are kept beside it under `<episode-id>/frames/<view>/`.
 
 ## 📤 Submission
 
@@ -414,9 +481,25 @@ does and does not prove — is [guides/submission.md](guides/submission.md). Tha
 
 `verify` exiting `0` here is not a rehearsal for it: CI runs the same check on the same bytes.
 
+## Previous versions
+
+- **INSIGHT-Bench v1** (`insight-bench-v1@1.0.0`, 1,097 episodes in 210 scenes), the split published with LightNav-0:
+  [results/insight-bench-v1.md](results/insight-bench-v1.md) keeps its composition, the paper's results table and figures,
+  this repository's own LightNav-0 measurement, and how to run it. Its leaderboard is the v1 tab of the
+  [leaderboard page](https://lightorigins.github.io/Light-INSIGHT-Bench/), and its episodes stay on the Hub under
+  `insight_bench/v1/`.
+
 ## 🔗 Citation
 
 ```bibtex
+@misc{lightorigins2026lightnav05,
+  title  = {LightNav-0.5: Scaling Real2Sim2Real with Code as World, Toward General Navigation in the Wild},
+  author = {{Light Origins}},
+  year   = {2026},
+  month  = dec,
+  url    = {https://www.lightorigins.com/en/blog/lightnav-0.5}
+}
+
 @misc{lightnav0,
   title  = {LightNav-0: Eliciting VLM Spatial Intelligence for Generalist Embodied Navigation},
   author = {Light Origins Team},
@@ -429,7 +512,8 @@ does and does not prove — is [guides/submission.md](guides/submission.md). Tha
 
 ## 🙋 Questions
 
-Open an [issue](https://github.com/lightorigins/light-insight-bench/issues). A run that behaves oddly is worth the four
+Open an [issue](https://github.com/lightorigins/Light-INSIGHT-Bench/issues). Changing the code itself:
+[CONTRIBUTING.md](CONTRIBUTING.md). A run that behaves oddly is worth the four
 checks in [Sanity-check a run](guides/running-a-model.md#sanity-check-a-run-before-you-believe-it) first — they name the failure in the files the
 run already wrote, which is most of a useful bug report.
 

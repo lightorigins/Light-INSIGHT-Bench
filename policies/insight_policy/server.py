@@ -6,12 +6,19 @@ dependency sets that cannot install pydantic 2 / fastapi. The stdlib always can.
 
 The wire contract (fixed; the simulator side is the authority)::
 
-    GET  /health  -> {"healthy": true, "model_id": "...", ...}
+    GET  /health  -> {"healthy": true, "model_id": "...", ...[, "cameras": [...]]}
     POST /reset   {"instruction", "episode_id"} -> {"success": true}
-    POST /act     {"episode_id", "frame_id", "timestamp_ms", "image_jpeg_b64"}
+    POST /act     {"episode_id", "frame_id", "timestamp_ms", "image_jpeg_b64"
+                   [, "images_jpeg_b64": {name: b64, ...}]}
                   -> {"success": true, "action_name": "WAYPOINT"|"stop",
                       "waypoint": {"cluster_id", "waypoints": [...]}, ...}
     POST /finish  {"episode_id"} -> {"success": true}
+
+The bracketed parts are ``vln-http/1.1`` and appear only for a policy whose
+:meth:`Policy.cameras` declares a camera set: ``/health`` publishes it, and every
+``/act`` then carries one JPEG per declared view in ``images_jpeg_b64`` while
+``image_jpeg_b64`` stays the primary view. A policy that declares nothing sees
+the ``vln-http/1`` exchange unchanged.
 
 Failures are HTTP 200 with ``{"success": false, "error": "..."}``. A 5xx would
 make the runner's HTTP client raise before it could read the reason, so every
@@ -76,6 +83,10 @@ _DEFAULT_SESSION_KEY = "__default__"
 
 WAYPOINT_ACTION_NAME = "WAYPOINT"
 STOP_ACTION_NAME = "stop"
+
+# With a declared camera set, the view image_jpeg_b64 carries and the policy's
+# ``rgb`` argument: this one when declared, else the first declared view.
+PRIMARY_CAMERA_NAME = "front"
 
 
 # ---------------------------------------------------------------------------------
@@ -303,6 +314,18 @@ class PolicyHost:
         if self.on_empty not in ("forward", "stop"):
             raise ValueError(f"on_empty must be 'forward' or 'stop', got {self.on_empty!r}")
         self.preprocessor = FramePreprocessor(options)
+        # The camera set the policy declared, if any. The benchmark validates
+        # every field before a run; this side only needs the names, in order.
+        declared = policy.cameras()
+        self.cameras: list[dict[str, Any]] | None = None if declared is None else list(declared)
+        self.camera_names: list[str] = [str(c["name"]) for c in self.cameras or []]
+        if self.cameras is not None and not self.camera_names:
+            raise ValueError("cameras() must return None or a non-empty list of cameras")
+        self.primary_camera = (
+            PRIMARY_CAMERA_NAME
+            if PRIMARY_CAMERA_NAME in self.camera_names
+            else (self.camera_names[0] if self.camera_names else "")
+        )
         self._lock = threading.RLock()
         self._sessions: dict[str, _Session] = {}
         # A Policy has no per-session state of its own -- reset() takes only an
@@ -338,6 +361,8 @@ class PolicyHost:
                 "num_active_sessions": len(self._sessions),
                 "active_episode_id": active.episode_id if active is not None else "",
             }
+            if self.cameras is not None:
+                payload["cameras"] = self.cameras
             for key, value in self.policy.describe().items():
                 payload["policy_" + str(key)] = value
             return payload
@@ -374,7 +399,42 @@ class PolicyHost:
                 "num_active_sessions": len(self._sessions),
             }
 
-    def act(self, rgb_frame: Any, *, frame_id: int = 0, episode_id: str = "") -> dict[str, Any]:
+    def _views(self, rgb_frame: Any, views: dict[str, Any] | None) -> dict[str, Any]:
+        """Every declared view, in declared order, preprocessed like a single frame."""
+        received = dict(views or {})
+        if self.primary_camera not in received and rgb_frame is not None:
+            received[self.primary_camera] = rgb_frame
+        missing = [name for name in self.camera_names if name not in received]
+        if missing:
+            raise ValueError(
+                f"this policy declared cameras {self.camera_names} and the request carried "
+                f"{sorted(received)}; missing {missing}. Multi-camera policies need an "
+                "insight-bench runner that sends images_jpeg_b64 (wire vln-http/1.1)"
+            )
+        if self.preprocessor.enabled:
+            return {name: self.preprocessor(received[name]) for name in self.camera_names}
+        return {name: received[name] for name in self.camera_names}
+
+    def _call_policy(self, method: Any, rgb_frame: Any, views: dict[str, Any] | None) -> Any:
+        """``act``/``observe`` as the policy declared it: one frame, or one plus its views.
+
+        A single-camera policy is called exactly as before, positionally, so its
+        parameter may be named anything.
+        """
+        if self.camera_names:
+            ordered = self._views(rgb_frame, views)
+            return method(ordered[self.primary_camera], views=ordered)
+        frame = self.preprocessor(rgb_frame) if self.preprocessor.enabled else rgb_frame
+        return method(frame)
+
+    def act(
+        self,
+        rgb_frame: Any,
+        *,
+        frame_id: int = 0,
+        episode_id: str = "",
+        views: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             session = self._require_session(episode_id)
             session.act_calls += 1
@@ -387,8 +447,7 @@ class PolicyHost:
 
             if not session.queue and not session.pending_stop:
                 source = "inference"
-                frame = self.preprocessor(rgb_frame) if self.preprocessor.enabled else rgb_frame
-                step = self.policy.act(frame)
+                step = self._call_policy(self.policy.act, rgb_frame, views)
                 if not isinstance(step, Step):
                     raise TypeError(
                         f"{type(self.policy).__name__}.act must return a Step, got "
@@ -443,8 +502,7 @@ class PolicyHost:
                         session.pending_stop = True
                     extras["on_empty_fallback"] = self.on_empty
             elif session.queue and self.queue_feed_frames:
-                frame = self.preprocessor(rgb_frame) if self.preprocessor.enabled else rgb_frame
-                self.policy.observe(frame)
+                self._call_policy(self.policy.observe, rgb_frame, views)
 
             elapsed_ms = (time.monotonic() - started) * 1000.0
             # Only a step that actually ran the model reports an inference time.
@@ -627,9 +685,21 @@ class _Handler(BaseHTTPRequestHandler):
             payload = self._read_json()
             frame_id = int(_text_field(payload, "frame_id", "0") or "0")
             episode_id = _text_field(payload, "episode_id")
-            jpeg = _jpeg_field(payload, "image_jpeg_b64", "image", "image_jpeg", "frame")
-            rgb = decode_jpeg_b64(jpeg)
-            self._send_json(self._host.act(rgb, frame_id=frame_id, episode_id=episode_id))
+            images = payload.get("images_jpeg_b64")
+            views = None
+            rgb = None
+            if self._host.camera_names and isinstance(images, dict):
+                # vln-http/1.1: every declared view by name. image_jpeg_b64 is
+                # the primary one again, so it is not decoded twice.
+                views = {
+                    str(name): decode_jpeg_b64(_jpeg_field(images, name)) for name in images
+                }
+            if views is None or self._host.primary_camera not in views:
+                jpeg = _jpeg_field(payload, "image_jpeg_b64", "image", "image_jpeg", "frame")
+                rgb = decode_jpeg_b64(jpeg)
+            self._send_json(
+                self._host.act(rgb, frame_id=frame_id, episode_id=episode_id, views=views)
+            )
         except Exception as exc:  # protocol says 200 + success:false
             self._send_json(
                 {

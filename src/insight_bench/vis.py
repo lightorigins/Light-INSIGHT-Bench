@@ -138,9 +138,9 @@ _MATRIX_HIGH_RGB: Final = (0x6A, 0x9D, 0xDF)
 #: everything here appears only when it varies across the run (see
 #: :func:`_variable_columns`), unless it is in :data:`_ALWAYS_COLUMNS`.
 #:
-#: The order, the labels and which columns carry a filter follow an existing
-#: internal episode browser, so a reader who uses both is not re-learning the
-#: table. Three of its columns have no counterpart here -- progress, first-failed
+#: The order, the labels and which columns carry a filter follow an earlier
+#: episode browser, so a reader who uses both is not re-learning the
+#: table. Of its columns, three have no counterpart here -- progress, first-failed
 #: subtask and primary event -- because no score term this distribution ships
 #: computes them; they are absent rather than rendered blank. Its own SPL column
 #: is likewise absent from ours because it is absent from its table too, even

@@ -1,0 +1,25 @@
+{
+  "method": "NavGPT-3 (four views)",
+  "adapter": "policies/navgpt3",
+  "provenance": "published",
+  "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+  "metrics": {
+    "instruction": {
+      "Base": 48.0,
+      "Direction": 39.0,
+      "Relation": 29.0,
+      "Extremum": 27.0,
+      "Ordinal": 26.0
+    },
+    "scene": {
+      "Apartment": 47.0,
+      "House": 36.0,
+      "Commercial": 37.0,
+      "Institution": 25.0,
+      "Outdoor": 24.0
+    },
+    "avg": 31.7,
+    "spl": 0.329,
+    "ne_m": 3.69
+  }
+}

@@ -2,6 +2,7 @@
   "method": "InternVLA-N1",
   "code": "https://github.com/InternRobotics/InternNav",
   "weights": "https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN",
+  "adapter": "policies/internvla_n1",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

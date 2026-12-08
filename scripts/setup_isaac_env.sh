@@ -5,7 +5,7 @@
 #
 # This is the Installation step 1 of the README, as a script. It needs an NVIDIA
 # GPU, about 110 GB of disk and roughly an hour of downloading. If you already
-# have Isaac Lab 2.3.x on Isaac Sim 5.1.0, skip this and point ISAACLAB_DIR at it.
+# have Isaac Lab 2.3.2 (tested) on Isaac Sim 5.1.0, skip this and point ISAACLAB_DIR at it.
 #
 #   ISAAC_DIR      where to install (default: $EVAL_DIR/isaac)
 #   ISAAC_PYTHON   python3.11 to build the virtualenv from (default: python3.11)
@@ -49,11 +49,9 @@ PY="$VENV/bin/python"
 if [ ! -d "$LAB/.git" ]; then
     git clone https://github.com/isaac-sim/IsaacLab.git --branch "$ISAACLAB_TAG" "$LAB"
 fi
-# `none` installs Isaac Lab without any reinforcement-learning framework:
-# evaluation drives the simulator directly and needs none of them.
-(cd "$LAB" && ./isaaclab.sh --install none)
-
-# isaaclab.sh looks for an activated virtualenv or this shim. Writing the shim
+# isaaclab.sh looks for an activated conda env, an activated virtualenv or this
+# shim -- including for its own --install below, so the shim comes first: without
+# it, running this script from a plain shell fails at the install step. It also
 # means every later command works from any shell, with nothing to activate.
 mkdir -p "$LAB/_isaac_sim"
 cat > "$LAB/_isaac_sim/python.sh" <<SHIM
@@ -62,6 +60,17 @@ cat > "$LAB/_isaac_sim/python.sh" <<SHIM
 exec "$VENV/bin/python" "\$@"
 SHIM
 chmod +x "$LAB/_isaac_sim/python.sh"
+
+# Isaac Lab 2.3.2 pins flatdict 4.0.1, which ships only as source and imports
+# pkg_resources to build. setuptools 81 dropped pkg_resources, and pip builds in
+# an isolated environment with the newest setuptools, so build it here, against
+# a setuptools that still has it, before Isaac Lab asks for it.
+"$PY" -m pip install "setuptools<81"
+"$PY" -m pip install --no-build-isolation "flatdict==4.0.1"
+
+# `none` installs Isaac Lab without any reinforcement-learning framework:
+# evaluation drives the simulator directly and needs none of them.
+(cd "$LAB" && ./isaaclab.sh --install none)
 
 echo
 echo "[isaac] verifying"

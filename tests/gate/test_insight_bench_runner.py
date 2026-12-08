@@ -21,15 +21,18 @@ decided by exactly the pinned radius policy this suite is defined by.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import threading
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from insight_bench._json import sha256_file, write_stable_json
 from insight_bench.contracts import (
@@ -91,6 +94,8 @@ class _PolicyHandler(BaseHTTPRequestHandler):
     # is how many /health reads stay true before the rest report the model gone.
     health_calls = 0
     unhealthy_after: int | None = None
+    # A camera set to declare on /health (wire vln-http/1.1), or None.
+    cameras: list[dict] | None = None
 
     def log_message(self, fmt: str, *args: object) -> None:
         return
@@ -119,6 +124,8 @@ class _PolicyHandler(BaseHTTPRequestHandler):
         }
         if self.model_id is not None:
             health["model_id"] = self.model_id
+        if cls.cameras is not None:
+            health["cameras"] = cls.cameras
         self._json(health)
 
     def do_POST(self) -> None:
@@ -133,6 +140,7 @@ class _PolicyHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/act":
             assert base64.b64decode(payload["image_jpeg_b64"])[:2] == b"\xff\xd8"
+            self.server.act_payloads.append(payload)  # type: ignore[attr-defined]
             frame_id = int(payload["frame_id"])
             self.server.act_calls.append((payload["episode_id"], frame_id))  # type: ignore[attr-defined]
             if frame_id >= self.stop_after_frames:
@@ -178,6 +186,7 @@ def policy_server():
     server.seen_instructions = {}  # type: ignore[attr-defined]
     server.act_calls = []  # type: ignore[attr-defined]
     server.finished = []  # type: ignore[attr-defined]
+    server.act_payloads = []  # type: ignore[attr-defined]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     server.url = f"http://127.0.0.1:{server.server_address[1]}"  # type: ignore[attr-defined]
@@ -363,7 +372,7 @@ def test_a_full_run_produces_a_submittable_result(manifest, context, stand_in) -
 
     assert result.benchmark_id == "insight-bench-v1"
     assert result.benchmark_version == "1.0.0"
-    # Three-part semver: the submission service rejects "2.0".
+    # 3-part semver: the submission service rejects "2.0".
     assert result.benchmark_version.count(".") == 2
     assert result.status == "completed"
     assert len(result.episodes) == 7
@@ -584,6 +593,72 @@ def test_a_truncated_run_says_so_in_the_identity_it_publishes(manifest, context,
     assert "episode_subset" not in _run(manifest, context).adapter.metadata
 
 
+# --- sharding one run across cards (`--shard I/N`) ---------------------------
+
+
+def _shard(manifest, context, index: int, count: int, run_dir: Path) -> object:
+    return _run(manifest, replace(context, shard=(index, count)), artifact_dir=run_dir)
+
+
+def test_shards_partition_the_suite_by_whole_scene_assets(
+    manifest, context, stand_in, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    seen: list[str] = []
+    opened: list[str] = []
+    for index in (1, 2, 3):
+        stand_in.opened.clear()
+        part = _shard(manifest, context, index, 3, run_dir)
+        assert part.status == "partial"
+        assert all(episode.error is None for episode in part.episodes)
+        assert part.episodes, "three shards over six scene assets leave none empty"
+        seen.extend(episode.episode_id for episode in part.episodes)
+        opened.extend(usd for _name, usd in stand_in.opened)
+    # Disjoint, and together the whole suite ...
+    assert sorted(seen) == sorted(INDOOR_EPISODES | OUTDOOR_EPISODES)
+    # ... and every scene asset composed exactly once across the shards.
+    assert sorted(opened) == sorted(str(context.scene_root / asset) for asset in SCENE_ASSETS)
+
+
+def test_the_partition_depends_only_on_the_episode_file(manifest, context, stand_in, tmp_path):
+    first = _shard(manifest, context, 2, 3, tmp_path / "a")
+    second = _shard(manifest, context, 2, 3, tmp_path / "b")
+    assert [e.episode_id for e in first.episodes] == [e.episode_id for e in second.episodes]
+
+
+def test_resume_over_the_shared_run_dir_combines_the_shards(
+    manifest, context, stand_in, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    parts = [_shard(manifest, context, index, 3, run_dir) for index in (1, 2, 3)]
+    stand_in.opened.clear()
+
+    combined = _run(manifest, context, artifact_dir=run_dir, resume=True)
+
+    assert combined.status == "completed"
+    assert len(combined.episodes) == 7
+    # Every episode came from a shard: combining runs nothing and opens no scene.
+    assert stand_in.opened == []
+    by_id = {e.episode_id: e for part in parts for e in part.episodes}
+    assert {e.episode_id: e.status for e in combined.episodes} == {
+        k: v.status for k, v in by_id.items()
+    }
+    assert "episode_shard" not in combined.adapter.metadata
+
+
+def test_a_shard_says_so_in_the_identity_it_publishes(manifest, context, stand_in, tmp_path):
+    part = _shard(manifest, context, 1, 2, tmp_path / "run")
+    note = part.adapter.metadata["episode_shard"]
+    assert note.startswith("shard 1/2: ")
+    assert "of 7 episodes" in note
+    assert "--resume" in note
+
+
+def test_shard_and_max_episodes_are_not_combined(manifest, context, stand_in) -> None:
+    with pytest.raises(RunnerError, match="cannot be combined"):
+        _run(manifest, replace(context, shard=(1, 2)), max_episodes=2)
+
+
 # --- the refusing paths -----------------------------------------------------
 
 
@@ -784,8 +859,9 @@ def test_the_cli_defaults_the_policy_url_to_the_pinned_loopback_endpoint(scene_r
         ["run", "--episodes", str(FIXTURE), "--scene-root", str(scene_root)]
     )
     assert args.policy_url == DEFAULT_POLICY_URL == "http://127.0.0.1:18081"
-    # A bare `run` evaluates the published suite this file drives, whole.
-    assert args.benchmark == COORDINATE
+    # A bare `run` evaluates the latest published suite, whole. This file drives
+    # v1 explicitly, which stays registered.
+    assert args.benchmark == "insight-bench-v2@1.0.0"
     assert args.max_episodes is None
 
 
@@ -1123,3 +1199,330 @@ def test_a_liveness_reading_is_not_published_as_the_run_identity(
     assert "policy_child_alive" not in result.adapter.metadata
     # What the server says about its configuration still travels.
     assert result.adapter.metadata["action_mode"] == "waypoint"
+
+
+# --- a camera set declared by the policy (wire vln-http/1.1) ------------------
+
+
+def _declared(name: str, yaw_deg: float) -> dict:
+    return {
+        "name": name,
+        "width": 400,
+        "height": 400,
+        "hfov_deg": 120,
+        "height_m": 1.25,
+        "yaw_deg": yaw_deg,
+    }
+
+
+FOUR_CAMERAS = [
+    _declared("front", 0),
+    _declared("right", -90),
+    _declared("back", 180),
+    _declared("left", 90),
+]
+
+#: What each view of the substituted world shows: one flat grey level per view.
+VIEW_SHADES = {"front": 40, "right": 90, "back": 140, "left": 190}
+
+LEGACY_RESUME_KEYS = {
+    "backend",
+    "benchmark",
+    "dataset_sha256",
+    "model_id",
+    "runner",
+    "scene_root",
+    "seed",
+}
+
+
+class _MultiViewWorld(_ApproachWorld):
+    """The approach world, rendering every declared view from the one pose."""
+
+    def __init__(self, episode, *, stop_distance_m: float, cameras: list[dict]):
+        super().__init__(episode, stop_distance_m=stop_distance_m)
+        self.cameras = cameras
+        self.view_captures = 0
+
+    def _views(self) -> dict[str, np.ndarray]:
+        return {
+            camera["name"]: np.full(
+                (camera["height"], camera["width"], 3), VIEW_SHADES[camera["name"]], np.uint8
+            )
+            for camera in self.cameras
+        }
+
+    def reset(self, pose, *, warmup_steps, converge_max_steps, converge_tol, log):
+        super().reset(
+            pose,
+            warmup_steps=warmup_steps,
+            converge_max_steps=converge_max_steps,
+            converge_tol=converge_tol,
+            log=log,
+        )
+        return self._views()["front"]
+
+    def step_and_capture(self, *, settle_steps: int):
+        return self._views()["front"]
+
+    def capture_views(self):
+        self.view_captures += 1
+        return self._views()
+
+
+class _MultiViewBackend(StandInBackend):
+    """Builds its world from the camera set the runner put in the task config."""
+
+    def __init__(self, *, stop_distance_m: float = 2.5):
+        super().__init__(stop_distance_m=stop_distance_m)
+        self.cameras_seen: list[object] = []
+
+    def run_episode_with_policy(self, episode, policy, *, options=None, log=None, frame_sink=None):
+        assert self._task_config is not None, "run before open_scene"
+        cameras = self._task_config.metadata.get("observation_cameras")
+        self.cameras_seen.append(cameras)
+        world = (
+            _ApproachWorld(episode, stop_distance_m=self.stop_distance_m)
+            if not cameras
+            else _MultiViewWorld(episode, stop_distance_m=self.stop_distance_m, cameras=cameras)
+        )
+        rollout = run_camera_walk_episode(
+            env=world,
+            policy=policy,
+            episode=episode,
+            task_config=self._task_config,
+            options=options or RolloutOptions.from_task_config(self._task_config),
+            frame_sink=frame_sink,
+        )
+        self.reset_kwargs.append(world.reset_kwargs)
+        return rollout
+
+
+@pytest.fixture
+def multiview(monkeypatch) -> _MultiViewBackend:
+    backend = _MultiViewBackend()
+    monkeypatch.setattr(runner_module, "load_backend", lambda backend_id: backend)
+    return backend
+
+
+def test_a_policy_declaring_no_cameras_is_run_exactly_as_before(
+    manifest, context, multiview, policy_server, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    result = _run(manifest, context, artifact_dir=run_dir)
+
+    # The descriptor is the vln-http/1 one, field for field.
+    assert dict(result.adapter.metadata) == {
+        "policy_protocol": "vln-http/1",
+        "action_mode": "waypoint",
+        "model_version": "0.0.1",
+    }
+    # The simulator was asked for the suite's own camera ...
+    assert multiview.cameras_seen and all(seen is None for seen in multiview.cameras_seen)
+    # ... every /act carried one frame and nothing else ...
+    assert policy_server.act_payloads
+    for payload in policy_server.act_payloads:
+        assert set(payload) == {"episode_id", "frame_id", "timestamp_ms", "image_jpeg_b64"}
+    # ... and the resume key and the traces have the keys they always had.
+    assert set(json.loads((run_dir / "resume-key.json").read_text())) == LEGACY_RESUME_KEYS
+    for episode in result.episodes:
+        trace = json.loads((run_dir / episode.episode_id / "trace.json").read_text())
+        assert "observation_cameras" not in trace["metadata"]
+        assert all("views" not in step["observation"] for step in trace["steps"])
+
+
+def test_a_declared_camera_set_is_rendered_sent_and_recorded(
+    manifest, context, multiview, policy_server, monkeypatch, tmp_path
+) -> None:
+    single = _run(manifest, context)
+    monkeypatch.setattr(_PolicyHandler, "cameras", FOUR_CAMERAS)
+    policy_server.act_payloads.clear()
+    multiview.cameras_seen.clear()
+    run_dir = tmp_path / "run"
+    result = _run(manifest, context, artifact_dir=run_dir)
+
+    # The simulator was handed the four views, in declared order.
+    normalised = [{**camera, "hfov_deg": 120.0, "height_m": 1.25} for camera in FOUR_CAMERAS]
+    for camera in normalised:
+        camera["yaw_deg"] = float(camera["yaw_deg"])
+    assert multiview.cameras_seen and all(seen == normalised for seen in multiview.cameras_seen)
+
+    # Every /act carried all four views by name, in declared order, and kept
+    # the front one in image_jpeg_b64 for a server that reads only that.
+    assert policy_server.act_payloads
+    for payload in policy_server.act_payloads:
+        images = payload["images_jpeg_b64"]
+        assert list(images) == ["front", "right", "back", "left"]
+        assert payload["image_jpeg_b64"] == images["front"]
+        shades = {
+            name: int(np.asarray(Image.open(io.BytesIO(base64.b64decode(b64)))).mean().round())
+            for name, b64 in images.items()
+        }
+        assert shades == VIEW_SHADES
+
+    # The result says what the model was shown, and is not the single-camera run.
+    assert result.adapter.metadata["policy_protocol"] == "vln-http/1.1"
+    assert result.adapter.metadata["cameras"] == normalised
+    assert result.run_id != single.run_id
+    assert result.run_fingerprint != single.run_fingerprint
+
+    # So does the resume key, and so does every trace.
+    assert json.loads((run_dir / "resume-key.json").read_text())["cameras"] == normalised
+    for episode in result.episodes:
+        trace = json.loads((run_dir / episode.episode_id / "trace.json").read_text())
+        assert trace["metadata"]["observation_cameras"] == normalised
+        views = trace["steps"][1]["observation"]["views"]
+        # Keyed by name (trace JSON sorts keys); the order is the camera set's.
+        assert set(views) == {"front", "right", "back", "left"}
+        assert all(view["shape"] == [400, 400, 3] for view in views.values())
+
+
+def test_resume_refuses_to_mix_two_camera_sets(
+    manifest, context, multiview, monkeypatch, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    monkeypatch.setattr(_PolicyHandler, "cameras", FOUR_CAMERAS)
+    _run(manifest, context, max_episodes=3, artifact_dir=run_dir)
+
+    # The same model, now declaring only its front camera.
+    monkeypatch.setattr(_PolicyHandler, "cameras", [_declared("front", 0)])
+    with pytest.raises(RunnerError, match=r"refusing to resume.*cameras"):
+        _run(manifest, context, artifact_dir=run_dir, resume=True)
+
+    # And declaring none: the key it would write has no camera set at all.
+    monkeypatch.setattr(_PolicyHandler, "cameras", None)
+    with pytest.raises(RunnerError, match=r"refusing to resume.*cameras"):
+        _run(manifest, context, artifact_dir=run_dir, resume=True)
+
+
+def test_an_unusable_camera_set_is_refused_before_any_episode(
+    manifest, context, multiview, policy_server, monkeypatch
+) -> None:
+    monkeypatch.setattr(_PolicyHandler, "cameras", [{"name": "front", "width": 400}])
+    with pytest.raises(RunnerError, match="unusable camera set"):
+        _run(manifest, context)
+    assert policy_server.act_payloads == []
+
+
+def test_vis_keeps_every_view_and_the_front_one_where_it_always_was(
+    manifest, context, multiview, monkeypatch, tmp_path
+) -> None:
+    from insight_bench.runner import VisOptions
+
+    monkeypatch.setattr(_PolicyHandler, "cameras", FOUR_CAMERAS)
+    artifact_dir = tmp_path / "artifacts"
+    result = _run(
+        manifest,
+        RunContext(
+            scene_root=context.scene_root,
+            policy_url=context.policy_url,
+            artifact_dir=artifact_dir,
+            vis=VisOptions(max_frames_per_episode=4),
+        ),
+    )
+
+    vis_manifest = json.loads((artifact_dir / "vis-manifest.json").read_text())
+    assert vis_manifest["camera"] == {
+        "camera_hfov_deg": 120.0,
+        "views": ["front", "right", "back", "left"],
+    }
+    assert vis_manifest["frames_failed"] == 0
+    for episode in result.episodes:
+        episode_dir = artifact_dir / episode.episode_id
+        steps = json.loads((episode_dir / "trace.json").read_text())["steps"]
+        assert steps[1]["observation"]["frame_path"] == "frames/step_0001.jpg"
+        assert steps[1]["observation"]["view_frame_paths"] == {
+            name: f"frames/{name}/step_0001.jpg" for name in ("right", "back", "left")
+        }
+        for relative in ["frames/step_0001.jpg"] + [
+            f"frames/{name}/step_0001.jpg" for name in ("right", "back", "left")
+        ]:
+            assert (episode_dir / relative).read_bytes()[:3] == b"\xff\xd8\xff"
+
+
+class _FakeNavGPTAgent:
+    """Stands in for upstream ``NavGPTVLA``: records the images, answers scripted poses."""
+
+    instances: ClassVar[list[_FakeNavGPTAgent]] = []
+
+    def __init__(self, model_path: str, **options) -> None:
+        self.view_num = int(options["view_num"])
+        self.max_nav_vis_tokens = 3072
+        self.images_seen: list[list[object]] = []
+        _FakeNavGPTAgent.instances.append(self)
+
+    def reset(self) -> None:
+        pass
+
+    def act(self, images: list[object], text: str) -> list[list[float]]:
+        assert len(images) == self.view_num
+        self.images_seen.append(list(images))
+        if len(self.images_seen) <= 3:
+            return [[0.3 * (i + 1), 0.0, 0.0] for i in range(8)]  # walking
+        return [[0.01 * (i + 1), 0.0, 0.0] for i in range(8)]  # settled: stops on the 2nd
+
+
+def test_navgpt3_four_views_reach_the_model_in_its_order_end_to_end(
+    manifest, context, multiview, monkeypatch
+) -> None:
+    """From NavGPT-3's /health declaration to the images its upstream agent receives.
+
+    The real policy server hosts the real NavGPT-3 wrapper; only the upstream
+    agent and torch are substituted. Nothing in between knows the camera names
+    except as data: the declaration goes out on /health, comes back as the
+    simulator's camera set, is rendered, sent by name, decoded, and handed to
+    the agent in the order NavGPT-3 was trained on.
+    """
+    import sys
+    import types
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "policies"))
+    agent_module = types.ModuleType("navgpt.vla.agent")
+    agent_module.NavGPTVLA = _FakeNavGPTAgent  # type: ignore[attr-defined]
+    torch = types.ModuleType("torch")
+    torch.manual_seed = lambda seed: None  # type: ignore[attr-defined]
+    torch.cuda = types.SimpleNamespace(manual_seed_all=lambda seed: None)  # type: ignore[attr-defined]
+    for name, module in {
+        "navgpt": types.ModuleType("navgpt"),
+        "navgpt.vla": types.ModuleType("navgpt.vla"),
+        "navgpt.vla.agent": agent_module,
+        "torch": torch,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(_FakeNavGPTAgent, "instances", [])
+
+    from insight_policy.server import make_server
+    from navgpt3.policy import NavGPT3Policy
+
+    httpd = make_server(NavGPT3Policy("ckpt"), host="127.0.0.1", port=0)
+    thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02})
+    thread.daemon = True
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        result = _run(manifest, replace(context, policy_url=url), max_episodes=1)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+    assert result.adapter.model_id == "Metacognition-AI/NavGPT3-8B"
+    assert result.adapter.metadata["policy_protocol"] == "vln-http/1.1"
+    assert [camera["name"] for camera in result.adapter.metadata["cameras"]] == [
+        "front",
+        "right",
+        "back",
+        "left",
+    ]
+    assert [camera["yaw_deg"] for camera in multiview.cameras_seen[0]] == [0.0, -90.0, 180.0, 90.0]
+
+    (agent,) = _FakeNavGPTAgent.instances
+    assert agent.view_num == 4
+    # 3 walking answers, then two settled ones in a row: the fifth stops.
+    assert len(agent.images_seen) == 5
+    assert result.episodes[0].response is not None
+    assert result.episodes[0].response.metadata["stop_step"] == 4
+    for images in agent.images_seen:
+        assert [img.size for img in images] == [(400, 400)] * 4
+        shades = [int(np.asarray(img).mean().round()) for img in images]
+        assert shades == [VIEW_SHADES[name] for name in ("front", "right", "back", "left")]

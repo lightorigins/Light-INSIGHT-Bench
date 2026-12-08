@@ -3,7 +3,8 @@ name: submission
 # The merge gate for a leaderboard submission. Green means a maintainer can
 # merge without re-running anything: the evidence pack was fetched, its digest
 # matched, the packaged verifier accepted it, and the row it earns is printed
-# in the job summary.
+# in the job summary. A submission's directory, submissions/<version>/, names the
+# benchmark version it is scored against.
 
 on:
   pull_request:
@@ -11,7 +12,7 @@ on:
       - 'submissions/**'
       - 'tools/verify_submission.py'
       - 'tools/build_leaderboard.py'
-      - 'tools/data/episode_labels.json'
+      - 'tools/data/episode_labels-*.json'
 
 permissions:
   contents: read
@@ -36,7 +37,7 @@ jobs:
         id: changed
         run: |
           base="${{ github.event.pull_request.base.sha }}"
-          files="$(git diff --name-only --diff-filter=d "$base"...HEAD -- 'submissions/*.json' | tr '\n' ' ')"
+          files="$(git diff --name-only --diff-filter=d "$base"...HEAD -- 'submissions/*/*.json' | tr '\n' ' ')"
           echo "files=$files" >> "$GITHUB_OUTPUT"
           echo "changed: ${files:-none}"
 
@@ -60,5 +61,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: The leaderboard must already reflect them
-        run: python3 tools/build_leaderboard.py --check
+      # The board is rebuilt by the leaderboard workflow after the merge, so a
+      # submission does not carry the regenerated docs/data/leaderboard-*.json.
+      # What has to hold here is that the board builds with the new rows in it.
+      - name: The leaderboard builds with them
+        run: |
+          python3 tools/build_leaderboard.py --write
+          git diff --stat -- 'docs/data/leaderboard-*.json'

@@ -223,6 +223,13 @@ class RolloutTrace:
                     # rather than being summarised away.
                     observation={
                         "frame_path": record.get("frame_path", ""),
+                        # The other views of a declared camera set, by name;
+                        # absent on a single-camera run.
+                        **(
+                            {"view_frame_paths": record["view_frame_paths"]}
+                            if record.get("view_frame_paths")
+                            else {}
+                        ),
                         **(record.get("observation") or {}),
                     },
                     metadata={

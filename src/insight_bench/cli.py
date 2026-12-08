@@ -24,7 +24,7 @@ from insight_bench.runners.insight_bench import DEFAULT_POLICY_URL
 from insight_bench.vis import render_run_page
 
 #: The suite a bare ``run`` evaluates: the published INSIGHT-Bench split.
-DEFAULT_BENCHMARK = "insight-bench-v1@1.0.0"
+DEFAULT_BENCHMARK = "insight-bench-v2@1.0.0"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -112,6 +112,16 @@ def build_parser() -> argparse.ArgumentParser:
             "reuse the episodes already scored in --run-dir instead of running them again, so an "
             "interrupted run continues where it stopped. Refused unless the model, benchmark, "
             "episode file, scene root, seed and simulator all match the run that wrote them"
+        ),
+    )
+    run.add_argument(
+        "--shard",
+        type=_shard_argument,
+        metavar="I/N",
+        help=(
+            "run only the I-th of N disjoint parts of the suite (whole scene assets at a time), "
+            "so N cards can share one --run-dir. When every shard has finished, `run --resume` "
+            "over that --run-dir combines them into the full result"
         ),
     )
     run.add_argument(
@@ -209,10 +219,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                     max_episodes=args.max_episodes,
                     resume=args.resume,
                     vis=VisOptions() if args.vis else None,
+                    shard=args.shard,
                 ),
             )
             _emit(result)
-            return 0 if result.status == "completed" else 1
+            if result.status == "completed":
+                return 0
+            # A shard covers part of the suite by design; it ran correctly when
+            # none of its own episodes failed to execute.
+            shard_ok = (
+                args.shard is not None
+                and result.status == "partial"
+                and all(episode.error is None for episode in result.episodes)
+            )
+            return 0 if shard_ok else 1
         if args.command == "vis":
             # Exit 1 is reserved for "it ran and the answer is negative". A run
             # with no frames still renders a correct page that says so, which is
@@ -236,6 +256,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     parser.error(f"unknown command: {args.command}")
     return 2
+
+
+def _shard_argument(text: str) -> tuple[int, int]:
+    """``I/N`` -> ``(I, N)``, refused unless 1 <= I <= N."""
+    index, sep, count = text.partition("/")
+    try:
+        parsed = (int(index), int(count))
+    except ValueError:
+        parsed = (0, 0)
+    if not sep or parsed[1] < 1 or not 1 <= parsed[0] <= parsed[1]:
+        raise argparse.ArgumentTypeError(f"expected I/N with 1 <= I <= N, got {text!r}")
+    return parsed
 
 
 def _registry_argument(parser: argparse.ArgumentParser) -> None:

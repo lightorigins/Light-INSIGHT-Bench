@@ -3,7 +3,7 @@
 The classes are a property of the published episode file, not of a table kept
 beside it, so this reads them straight out of the file the benchmark pins:
 
-    python3 tools/make_scene_table.py --episodes <DATA_DIR>/insight_bench/v1/episodes.jsonl
+    python3 tools/make_scene_table.py --episodes <DATA_DIR>/insight_bench/v2/episodes.jsonl
 
 Every scene carries exactly one class; the script fails loudly if that ever
 stops being true, because a scene in two classes would make the per-class

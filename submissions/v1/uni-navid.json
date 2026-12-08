@@ -2,6 +2,7 @@
   "method": "Uni-NaVid",
   "code": "https://github.com/jzhzhang/Uni-NaVid",
   "weights": "https://huggingface.co/Jzzhang/Uni-NaVid",
+  "adapter": "policies/uni_navid",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

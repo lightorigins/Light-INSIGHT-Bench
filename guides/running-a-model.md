@@ -4,7 +4,7 @@
 
 ## Options every `eval_*.sh` takes
 
-Three are required — `ISAACLAB_DIR`, `MODEL_PATH`, `MODEL_PYTHON` — and the rest you reach for when
+These three are required — `ISAACLAB_DIR`, `MODEL_PATH`, `MODEL_PYTHON` — and the rest you reach for when
 you hit the situation they describe.
 
 | | |
@@ -12,7 +12,7 @@ you hit the situation they describe.
 | `ISAACLAB_DIR` | the Isaac Lab checkout from Installation step 1. Required by every script |
 | `MODEL_PATH` | the weights directory — the one that holds `config.json`. Required |
 | `MODEL_PYTHON` | an interpreter that can run this model. Each baseline script defaults to the environment its own `setup_*_env.sh` builds, so set this whenever your environment is somewhere else — including for a baseline |
-| `MAX_EPISODES` | stop after this many episodes. The run reports `partial` and is not submittable. It takes a **prefix, not a sample** — the first 60 episodes are all Base and Direction, and the first Outdoor scene is episode 372 — so use it to prove a setup works, never to estimate a score |
+| `MAX_EPISODES` | stop after this many episodes. The run reports `partial` and is not submittable. It takes a **prefix, not a sample** — the first 60 episodes are all Base and Direction, and the first Outdoor scene is episode 366 — so use it to prove a setup works, never to estimate a score |
 | `PORT` | the loopback port the model listens on, `18081` by default. Change it to evaluate two models at once, or when a previous run left a server behind — the script refuses to start on a port somebody else holds rather than evaluate whatever answers it. A baseline whose policy runs a child service derives that second port from this one, and the same check covers it, so moving `PORT` moves everything the run listens on |
 | `VIS` | `0` skips the camera frames the replay page shows |
 | `RUN_DIR` | where the run writes. Defaults to `runs/<model>_<timestamp>` inside the checkout; point it elsewhere to keep results out of your working tree |
@@ -32,10 +32,36 @@ LightNav-0 still takes about 11 GB whatever you set.
 
 ## Budget the run by timing a smoke run
 
-A full LightNav-0 run took **6.5 hours on one L20** shared with the simulator. Time a
+A full LightNav-0 run over v1's 1,097 episodes took **6.5 hours on one L20** shared with the simulator. Time a
 `MAX_EPISODES=5` smoke run and scale from that rather than from a number here, treating it as a
 lower bound: the prefix contains the longer episodes and does not scale linearly. Nothing is printed
 between start and end, so use `nohup` or `tmux` and watch `runs/<run>/`.
+
+## Split one run across several cards
+
+`SHARD=I/N` runs the I-th of N disjoint parts of the suite. Give every shard the same `RUN_DIR`,
+one card each, and start them together; scene assets are never split between shards, and the
+partition depends only on the episode file, so the shards need not talk to each other. `SHARD` cannot
+be combined with `MAX_EPISODES`; the smallest test of a sharded setup is one whole shard (1/8 is about
+129 episodes):
+
+```bash
+# on card k of 8 (k = 1..8), all with the same RUN_DIR
+SHARD=k/8 RUN_DIR=<shared directory> MODEL_PATH=<...> bash scripts/eval_lightnav0.sh
+```
+
+Each shard leaves `run-result.shard-k-of-8.json` and its own logs. When all eight have finished,
+combine them with one more run over the same directory:
+
+```bash
+RESUME=1 RUN_DIR=<shared directory> MODEL_PATH=<...> bash scripts/eval_lightnav0.sh
+```
+
+It adopts every episode a shard scored, runs any a shard did not finish, and writes the full
+`run-result.json`, the page and the evidence pack. Wall-clock time is roughly the single-card time
+divided by N; card-hours do not change. Shards render each scene in a different process than a
+single-card run would, so a sharded run is comparable with a single-card one but not
+byte-identical to it.
 
 ## An interrupted run continues where it stopped
 
@@ -47,7 +73,8 @@ RESUME=1 RUN_DIR=<the same directory> MODEL_PATH=<...> bash scripts/eval_janusvl
 ```
 
 It is refused unless the model, benchmark, episode file, scene root, seed and simulator all match
-what wrote those scores — otherwise one success rate would be built out of two measurements.
+what wrote those scores — and, for a model that declares a camera set, that set too — otherwise one
+success rate would be built out of two measurements.
 
 ## Debug the wire without the simulator
 
@@ -57,7 +84,9 @@ $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench check-policy --steps 8
 ```
 
 `check-policy` reports which waypoint of your plan was picked, the velocity it decodes to, and
-whether it reads as an arrival — what the runner would execute at each step. It defaults to
+whether it reads as an arrival — what the runner would execute at each step. When `/health`
+declares `cameras`, it sends a black frame for every declared view at its declared size, the way the
+runner will, so a policy that cannot take its own camera set fails here and not on a card. It defaults to
 `127.0.0.1:18081`; use `--policy-url` for another port. Missing `model_id` exits `1`. Keep the
 unauthenticated server on loopback.
 

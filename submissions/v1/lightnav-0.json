@@ -2,6 +2,7 @@
   "method": "LightNav-0",
   "code": "https://github.com/lightorigins/LightNav-0",
   "weights": "https://huggingface.co/LightOriginsHQ/LightNav-0",
+  "adapter": "policies/lightnav0",
   "provenance": "published",
   "reference": "arXiv:2608.30935",
   "metrics": {

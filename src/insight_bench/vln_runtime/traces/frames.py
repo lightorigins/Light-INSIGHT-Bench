@@ -67,9 +67,21 @@ class JpegFrameSink:
     first_failure: str = field(default="")
 
     def __call__(self, episode_id: str, step: int, frame: Any) -> str:
+        return self._write(episode_id, step, frame, f"frames/step_{step + 1:04d}.jpg")
+
+    def write_view(self, episode_id: str, step: int, view: str, frame: Any) -> str:
+        """A non-primary view of a declared camera set: ``frames/<view>/step_NNNN.jpg``.
+
+        Same stride, same numbering and the same counters as the primary frame,
+        which stays at ``frames/step_NNNN.jpg`` so a page that knows only one
+        camera still finds it. *view* is a validated camera name (one lowercase
+        path segment); ``safe_join`` below refuses anything else regardless.
+        """
+        return self._write(episode_id, step, frame, f"frames/{view}/step_{step + 1:04d}.jpg")
+
+    def _write(self, episode_id: str, step: int, frame: Any, relative: str) -> str:
         if frame is None or step % self.stride:
             return ""
-        relative = f"frames/step_{step + 1:04d}.jpg"
         # safe_join before anything is encoded, and deliberately outside the
         # try below: an episode id that is not a single path segment is a
         # dataset trying to choose where this run writes, which is refused

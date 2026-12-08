@@ -12,7 +12,7 @@ from insight_bench.registry import (
     lock_registry,
 )
 
-COORDINATES = ("insight-bench-v1@1.0.0",)
+COORDINATES = ("insight-bench-v1@1.0.0", "insight-bench-v2@1.0.0")
 
 
 def test_the_registry_resolves_a_suite_and_ships_no_dataset_bytes() -> None:
@@ -27,8 +27,10 @@ def test_the_registry_resolves_a_suite_and_ships_no_dataset_bytes() -> None:
     asking for one is refused rather than guessed at.
     """
     registry = Registry.load()
-    assert registry.get("insight-bench-v1").coordinate == "insight-bench-v1@1.0.0"
-    assert registry.get("insight-bench-v1@1.0.0").version == "1.0.0"
+    for coordinate in COORDINATES:
+        benchmark_id, version = coordinate.split("@")
+        assert registry.get(benchmark_id).coordinate == coordinate
+        assert registry.get(coordinate).version == version
     for manifest in registry.catalog():
         assert manifest.runnable is True
         assert manifest.dataset.availability == "user-provided"

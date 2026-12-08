@@ -10,7 +10,7 @@ Version policy (product decision, 2026-08):
   protocol. Promotion flips ``status`` here and in the registry manifest —
   a data change, not a code change.
 
-``image_digest`` is ``None`` on every line and gates nothing (ADR 0008): the
+``image_digest`` is ``None`` on every line and gates nothing: the
 runtime image embeds NVIDIA Isaac Sim and is not redistributable, so no
 published digest can exist. ``min_driver`` is the vendor-tested minimum,
 recorded for documentation and never enforced. An execution path that cannot
@@ -44,12 +44,12 @@ class SimBackendDescriptor:
     isaac_lab: str
     python_floor: str
     # SHA-256 digest of a published runtime image, when one exists. Informational
-    # only (ADR 0008): the image embeds NVIDIA Isaac Sim and is not
+    # only: the image embeds NVIDIA Isaac Sim and is not
     # redistributable, so this is None and no gate reads it.
     image_digest: str | None
     # Tested/recommended minimum NVIDIA driver for this line, from the vendor
     # requirements page. Documentation: the attestation records the driver that
-    # actually ran; nothing compares it against this value (ADR 0008).
+    # actually ran; nothing compares it against this value.
     min_driver: str = ""
     default: bool = False
     # Audited runtime stack facts for this line (informational data).

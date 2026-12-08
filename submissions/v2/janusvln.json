@@ -1,0 +1,29 @@
+{
+  "method": "JanusVLN",
+  "code": "https://github.com/MIV-XJTU/JanusVLN",
+  "weights": "https://modelscope.cn/models/misstl/JanusVLN_Extra",
+  "adapter": "policies/janusvln",
+  "provenance": "published",
+  "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
+  "metrics": {
+    "instruction": {
+      "Base": 29.0,
+      "Direction": 29.0,
+      "Relation": 31.0,
+      "Extremum": 23.0,
+      "Ordinal": 27.0
+    },
+    "scene": {
+      "Apartment": 38.0,
+      "House": 38.0,
+      "Commercial": 29.0,
+      "Institution": 17.0,
+      "Outdoor": 16.0
+    },
+    "avg": 27.7,
+    "spl": 0.256,
+    "ne_m": 4.82
+  },
+  "torch": "2.5.0",
+  "python": "3.9"
+}

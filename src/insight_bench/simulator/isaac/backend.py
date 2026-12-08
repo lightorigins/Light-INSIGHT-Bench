@@ -214,7 +214,7 @@ def observed_driver_version() -> str:
     question could not be answered.
 
     This is the whole point of collecting it: a publishable run must say which
-    driver its numbers came from (ADR 0008). The value is recorded, never
+    driver its numbers came from. The value is recorded, never
     compared against a floor; recording ``""`` on a machine that has a driver
     made every such run indistinguishable from one that had none.
     """
@@ -277,7 +277,7 @@ def _in_docker() -> bool:
     """Best-effort container detection for the runtime attestation.
 
     Only ever used to record ``runtime_kind`` honestly. It never grants
-    anything: publication does not depend on the container (ADR 0008); the kind
+    anything: publication does not depend on the container; the kind
     is recorded so a reviewer knows how the run was brought up.
     """
     if Path("/.dockerenv").exists():
@@ -370,7 +370,7 @@ class IsaacCameraWalkBackend(SimulatorBackend):
         ``image_digest`` is ``None`` and ``digest_locked`` is ``False``: the
         runtime image embeds NVIDIA Isaac Sim and is not redistributable, so
         there is no published digest to lock to. Neither field gates
-        publication (ADR 0008).
+        publication.
 
         ``driver_version`` is read off the machine (see
         :func:`observed_driver_version`) and left empty when it cannot be read.
@@ -612,10 +612,20 @@ class IsaacCameraWalkBackend(SimulatorBackend):
         self._frame_id += 1
         return env.step_and_capture(settle_steps=settle_steps)
 
+    def capture_views(self) -> dict[str, Any] | None:
+        """Every view of the policy's declared camera set, or ``None`` on the single camera."""
+        env, _ = self._require_scene()
+        return env.capture_views()
+
     def last_terrain_query(self) -> dict[str, bool]:
         """Forward the env's report of what the last ``resolve_motion`` did to the geometry."""
         env, _ = self._require_scene()
         return env.last_terrain_query()
+
+    def last_start_snap(self) -> dict[str, Any]:
+        """Forward the env's report of how the last ``resolve_start_pose`` landed."""
+        env, _ = self._require_scene()
+        return env.last_start_snap()
 
     def step_motion(
         self,

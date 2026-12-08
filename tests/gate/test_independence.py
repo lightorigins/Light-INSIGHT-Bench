@@ -24,7 +24,7 @@ FORBIDDEN_POLICY_IMPORTS = frozenset({"insight_bench", "fastapi", "pydantic", "r
 
 #: One import of every module a real run loads, including the leaves that are
 #: only reached with a simulator attached -- which is where an import of the
-#: operator harness would hide, because nothing else exercises them here.
+#: original harness would hide, because nothing else exercises them here.
 CLOSURE_MODULES = (
     "insight_bench.cli",
     "insight_bench.data_check",

@@ -1,7 +1,8 @@
 name: leaderboard
 
-# Rebuilds docs/data/leaderboard.json after a submission lands on main and
-# commits the result, so the published page follows the merge without anyone
+# Rebuilds docs/data/leaderboard-<version>.json (one file per benchmark version,
+# from submissions/<version>/) after a submission lands on main and commits the
+# result, so the published page follows the merge without anyone
 # editing the generated file by hand.
 
 on:
@@ -11,7 +12,7 @@ on:
       - 'submissions/**'
       - 'tools/build_leaderboard.py'
       - 'tools/verify_submission.py'
-      - 'tools/data/episode_labels.json'
+      - 'tools/data/episode_labels-*.json'
   workflow_dispatch:
     inputs:
       refresh:
@@ -48,12 +49,12 @@ jobs:
 
       - name: Commit if it changed
         run: |
-          if git diff --quiet -- docs/data/leaderboard.json; then
+          if git diff --quiet -- 'docs/data/leaderboard-*.json'; then
             echo "no change"
             exit 0
           fi
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add docs/data/leaderboard.json
+          git add docs/data/leaderboard-*.json
           git commit -m 'chore(site): rebuild the leaderboard from submissions/'
           git push
