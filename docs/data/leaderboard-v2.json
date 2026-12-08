@@ -9,7 +9,7 @@
   "cell_digits": 0,
   "reference": "LightNav-0.5",
   "note": "Success rate over all 1,026 episodes, grouped by instruction type and by scene class, with SPL and terminal NE.",
-  "updated": "2026-12-03",
+  "updated": "2026-12-08",
   "instruction_types": [
     "Base",
     "Direction",
@@ -83,11 +83,11 @@
     },
     {
       "method": "SimpleVLN",
-      "code": null,
+      "code": "https://github.com/simplevln/SimpleVLN",
       "adapter": "policies/simplevln",
-      "weights": null,
-      "torch": null,
-      "python": null,
+      "weights": "https://huggingface.co/honglyhly/SimpleVLN_Qwen35_9B_RL",
+      "torch": "2.10.0",
+      "python": "3.11",
       "provenance": "published",
       "instruction": {
         "Base": 60.0,
@@ -111,11 +111,11 @@
     },
     {
       "method": "NavGPT-3 (four views)",
-      "code": null,
+      "code": "https://github.com/metacognitionai/NavGPT-3",
       "adapter": "policies/navgpt3",
-      "weights": null,
-      "torch": null,
-      "python": null,
+      "weights": "https://huggingface.co/Metacognition-AI/NavGPT3-8B",
+      "torch": "2.6.0",
+      "python": "3.11",
       "provenance": "published",
       "instruction": {
         "Base": 48.0,
