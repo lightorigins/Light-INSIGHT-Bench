@@ -1,6 +1,6 @@
 {
   "method": "NavGPT-3 (four views)",
-  "adapter": "coming-soon",
+  "adapter": "policies/navgpt3",
   "provenance": "published",
   "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
   "metrics": {

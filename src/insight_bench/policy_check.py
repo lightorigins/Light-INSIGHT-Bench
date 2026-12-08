@@ -54,18 +54,30 @@ def check_policy(
     zero_stop = task.terminations.zero_velocity_stop  # type: ignore[attr-defined]
     thresholds = dict(zero_stop.params)
 
+    from insight_bench.vln_runtime.policy.cameras import parse_camera_set, primary_camera_name
+
     client = LocalVlnPolicyClient(base_url=policy_url, timeout_sec=timeout_sec)
     health = client.health()
 
     episode_id = "check-policy"
     frame = np.zeros(_FRAME_SHAPE, dtype=np.uint8)
+    # A declared camera set is sent the way a run sends it: one black frame per
+    # view at that view's size, the primary one also as the single frame.
+    views: dict[str, Any] | None = None
+    if "cameras" in health:
+        cameras = parse_camera_set(health["cameras"])
+        views = {
+            camera.name: np.zeros((camera.height, camera.width, 3), dtype=np.uint8)
+            for camera in cameras
+        }
+        frame = views[primary_camera_name(list(views))]
     client.reset(instruction, episode_id=episode_id, first_frame_rgb=None)
 
     records: list[dict[str, Any]] = []
     stopped_at: int | None = None
     try:
         for step in range(steps):
-            response = client.act(frame, episode_id=episode_id, frame_id=step)
+            response = client.act(frame, episode_id=episode_id, frame_id=step, views=views)
             explicit_stop = is_policy_stop_response(response)
             if explicit_stop:
                 # The rollout checks this first and never decodes the plan of a
@@ -125,7 +137,12 @@ def check_policy(
         # Said out loud in the report: these steps prove the wire, not the model.
         # The frame is a synthetic black image, so "it kept walking" says nothing
         # about whether it would stop on a real observation.
-        "frame": "synthetic black 480x270; this checks the wire, not the policy",
+        "frame": (
+            "synthetic black 480x270; this checks the wire, not the policy"
+            if views is None
+            else f"synthetic black, one per declared camera ({', '.join(views)}); "
+            "this checks the wire, not the policy"
+        ),
         "model_id": str(health.get("model_id") or "").strip(),
         "health": dict(health),
         "steps_taken": len(records),

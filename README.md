@@ -14,7 +14,7 @@ It uses five scene classes and five instruction types to break down navigation p
 
 This evaluation release for [LightNav-0.5](https://www.lightorigins.com/en/blog/lightnav-0.5) and
 [LightNav-0](https://www.lightorigins.com/en/blog/lightnav-0) provides **INSIGHT-Bench v2 — 1,026 episodes in 208 scenes**, an
-Isaac Lab runner, adapters for eight policies, offline run reports, and evidence packing for submissions.
+Isaac Lab runner, adapters for ten policies, offline run reports, and evidence packing for submissions.
 
 **LightNav-0.5:** [Blog](https://www.lightorigins.com/en/blog/lightnav-0.5) ·
 [Code](https://github.com/lightorigins/LightNav-0.5) · [Model](https://huggingface.co/LightOriginsHQ/LightNav-0.5)<br>
@@ -63,12 +63,14 @@ Every deletion and every rewrite, with the v1 and v2 wording side by side, is li
 [`insight_bench/v2/corrections.jsonl`](https://huggingface.co/datasets/LightOriginsHQ/Light-INSIGHT-Bench/blob/main/insight_bench/v2/corrections.jsonl)
 on the Hub. v1 itself is archived, unchanged: see [Previous versions](#previous-versions).
 
-Every policy is driven through one shared deployment protocol, a single forward RGB camera by default. Nothing here is
-per-model; the one published v2 row run differently, NavGPT-3, used four views and says so in the [Results](#results) table.
+Every policy is driven through one shared deployment protocol, a single forward RGB camera by default. A model may
+instead declare its own camera set (see [Evaluate your own model](#evaluate-your-own-model)), and a leaderboard row then
+names that observation configuration: the one published v2 row run differently, NavGPT-3, used four views and says so in
+the [Results](#results) table.
 
 | | |
 | :--- | :--- |
-| Observation | forward-facing monocular RGB, 480x270 — no depth, no odometry, no panorama |
+| Observation | forward-facing monocular RGB, 480x270 by default — no depth, no odometry, no panorama |
 | Field of view | 120° horizontal |
 | Camera height | 1.0 m |
 | Action budget | 300 actions per episode |
@@ -258,7 +260,7 @@ numbers came from.
 
 ### Open-source baselines
 
-Six open-source policies, in the order of the LightNav-0 paper's v1 table. Each `setup_*_env.sh` builds that model's own virtual environment, clones
+Eight open-source policies: the six of the LightNav-0 paper's v1 table, in its order, then NavGPT-3 and SimpleVLN. Each `setup_*_env.sh` builds that model's own virtual environment, clones
 its upstream repository at a pinned commit, and prints the exact weight-download command.
 
 **JanusVLN** — dual implicit memory decoupling semantics from spatiality ([arXiv:2509.22548](https://arxiv.org/abs/2509.22548)). Shared forward stream, unmodified.
@@ -326,6 +328,32 @@ bash scripts/setup_streamvln_env.sh
 MODEL_PATH=<path/to/StreamVLN> bash scripts/eval_streamvln.sh
 ```
 
+**NavGPT-3** — a Qwen3-VL VLA answering eight cumulative poses from a multi-view RGB history
+([metacognitionai/NavGPT-3](https://github.com/metacognitionai/NavGPT-3)). Not in the paper's table. Only the VLA
+runs, without the NavGPT-3 planner, on its native **four views**: `front`, `right`, `back`, `left`, each 400x400 at
+120° HFOV from 1.25 m, rendered from the same pose every step. This is a declared camera set, not the default front
+camera; `--opt cameras=front` runs it on the benchmark's single front camera instead. The second of its eight poses is
+executed, and it stops on two consecutive answers that end within 0.25 m and 30°. The source is Apache-2.0 (`navgpt/vla/{api,navigation,images}.py`
+are MIT); the weights are **AGPL-3.0**.
+
+```bash
+bash scripts/setup_navgpt3_env.sh
+hf download Metacognition-AI/NavGPT3-8B --local-dir $EVAL_DIR/checkpoints/NavGPT3-8B
+MODEL_PATH=$EVAL_DIR/checkpoints/NavGPT3-8B bash scripts/eval_navgpt3.sh
+```
+
+**SimpleVLN** — a VLM that answers in words ([simplevln/SimpleVLN](https://github.com/simplevln/SimpleVLN)). Not in the paper's table. Following upstream's agent, each reply's first two
+sub-actions expand into at most 3 primitives each (0.25 m forward, 15° turn, stop), and one primitive executes per
+decision. The model is asked again when none are left. The policy serves the weights from a vLLM child process on
+`PORT+3`.
+
+```bash
+bash scripts/setup_simplevln_env.sh
+hf download honglyhly/SimpleVLN_Qwen35_9B_RL --local-dir $EVAL_DIR/checkpoints/SimpleVLN_Qwen35_9B_RL
+MODEL_PATH=$EVAL_DIR/checkpoints/SimpleVLN_Qwen35_9B_RL bash scripts/eval_simplevln.sh
+```
+
+
 | Model | Python | torch | Upstream repo | Weights |
 | :--- | :--- | :--- | :--- | :--- |
 | JanusVLN | 3.9 | 2.5.0 | [MIV-XJTU/JanusVLN](https://github.com/MIV-XJTU/JanusVLN) | [`misstl/JanusVLN_Extra`](https://modelscope.cn/models/misstl/JanusVLN_Extra) (ModelScope) |
@@ -334,6 +362,8 @@ MODEL_PATH=<path/to/StreamVLN> bash scripts/eval_streamvln.sh
 | TAMP-Nav | 3.10 | 2.6.0 | [ZJU-OmniAI/Embodied-Navigator](https://github.com/ZJU-OmniAI/Embodied-Navigator) | [`UnderTides/Embodied-Navigator-7B-GRPO`](https://huggingface.co/UnderTides/Embodied-Navigator-7B-GRPO) |
 | InternVLA-N1 | 3.9 | 2.6.0 | [InternRobotics/InternNav](https://github.com/InternRobotics/InternNav) | [`InternRobotics/InternVLA-N1-DualVLN`](https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN) |
 | StreamVLN | 3.9 | 2.1.2 | [InternRobotics/StreamVLN](https://github.com/InternRobotics/StreamVLN) | [`mengwei0427/StreamVLN_Video_qwen_1_5_r2r_rxr_envdrop_scalevln_v1_3`](https://huggingface.co/mengwei0427/StreamVLN_Video_qwen_1_5_r2r_rxr_envdrop_scalevln_v1_3) |
+| NavGPT-3 (VLA, four views) | 3.11 | 2.6.0 | [metacognitionai/NavGPT-3](https://github.com/metacognitionai/NavGPT-3) | [`Metacognition-AI/NavGPT3-8B`](https://huggingface.co/Metacognition-AI/NavGPT3-8B) (AGPL-3.0) |
+| SimpleVLN | 3.11 | 2.10.0 (vLLM 0.18.0) | [simplevln/SimpleVLN](https://github.com/simplevln/SimpleVLN) | [`honglyhly/SimpleVLN_Qwen35_9B_RL`](https://huggingface.co/honglyhly/SimpleVLN_Qwen35_9B_RL) |
 
 ### Results
 
@@ -350,14 +380,15 @@ Apt. Apartment, Com. Commercial, Inst. Institution, Out. Outdoor.
 | Uni-NaVid | 25.0 | 0.217 | 4.78 | [adapter](policies/uni_navid/) | 33 | 30 | 21 | 21 | 15 | 39 | 31 | 24 | 15 | 13 |
 | InternVLA-N1 | 13.7 | 0.132 | 5.06 | [adapter](policies/internvla_n1/) | 17 | 14 | 16 | 9 | 13 | 21 | 22 | 15 | 6 | 5 |
 | JanusVLN | 27.7 | 0.256 | 4.82 | [adapter](policies/janusvln/) | 29 | 29 | 31 | 23 | 27 | 38 | 38 | 29 | 17 | 16 |
-| NavGPT-3 (four views) | 31.7 | 0.329 | 3.69 | coming soon | 48 | 39 | 29 | 27 | 26 | 47 | 36 | 37 | 25 | 24 |
-| SimpleVLN | 48.3 | 0.459 | <u>2.84</u> | coming soon | <u>60</u> | 52 | 54 | 38 | 36 | 53 | 52 | 47 | 39 | <u>50</u> |
+| NavGPT-3 (four views) | 31.7 | 0.329 | 3.69 | [adapter](policies/navgpt3/) | 48 | 39 | 29 | 27 | 26 | 47 | 36 | 37 | 25 | 24 |
+| SimpleVLN | 48.3 | 0.459 | <u>2.84</u> | [adapter](policies/simplevln/) | <u>60</u> | 52 | 54 | 38 | 36 | 53 | 52 | 47 | 39 | <u>50</u> |
 | LightNav-0 | <u>58.4</u> | <u>0.565</u> | 3.01 | [adapter](policies/lightnav0/) | 56 | <u>73</u> | <u>57</u> | <u>50</u> | <u>53</u> | <u>71</u> | <u>69</u> | <u>51</u> | <u>51</u> | 48 |
 | **LightNav-0.5** | **69.6** | **0.689** | **2.49** | [adapter](policies/lightnav05/) | **65** | **84** | **67** | **67** | **62** | **79** | **76** | **65** | **58** | **68** |
 
-This repository ships adapters for eight policies; five of them are rows in this table (NaVid, StreamVLN and
-Embodied-Navigator are on the v1 board), and the SimpleVLN and NavGPT-3 adapters are coming soon. NavGPT-3 was run with four camera views rather than the single forward camera of the shared
-protocol, so its row is not a like-for-like comparison. The same rows, sortable, are on the [leaderboard](https://lightorigins.github.io/Light-INSIGHT-Bench/).
+This repository ships adapters for ten policies; all seven rows in this table have one (NaVid, StreamVLN and
+Embodied-Navigator are on the v1 board). NavGPT-3 was run with four camera views rather than the
+single forward camera of the shared protocol, so its row is not a like-for-like comparison; `policies/navgpt3` declares
+the same four views by default. The same rows, sortable, are on the [leaderboard](https://lightorigins.github.io/Light-INSIGHT-Bench/).
 The v1 results, including the paper's table, are in [Previous versions](#previous-versions).
 
 ### Evaluate your own model
@@ -371,6 +402,11 @@ Set a real `model_id` (placeholder identities are refused), load weights once in
 - `reset(instruction)`: start the episode and clear history.
 - `act(rgb)`: receive a `(270, 480, 3)` uint8 RGB frame at 120° FOV and return a `Step`.
 - `finish()`: release per-episode state.
+
+A model trained on other cameras can override `cameras()` to declare a set — name, resolution, HFOV, lens height and yaw
+per view, all rendered from the same pose — and is then called as `act(rgb, views={name: frame})`. The run records the
+set, so its scores never mix with single-camera ones; the [policy reference](policies/README.md#declaring-a-camera-set)
+has the details. Without the override nothing changes.
 
 Return `Step.primitives(["forward", "left", "right"])` for moves at `forward_m` / `turn_deg`,
 `Step.waypoints([(forward_m, lateral_m, yaw_rad), ...])` for explicit motion, or `Step.stop()` for arrival.
@@ -393,7 +429,8 @@ card. What it reports, what it does not prove, and how to point it at a baseline
 
 A run keeps camera frames by default; `VIS=0` in front of any `eval_*.sh` turns that off. With frames on a full suite
 **refuses to start unless about 7 GB is free** where `--run-dir` points; the full v2 runs of LightNav-0 and LightNav-0.5
-each wrote about 0.6 GB of frames and traces. Size the disk on the 7 GB, not on what a run writes.
+each wrote about 0.6 GB of frames and traces. Size the disk on the 7 GB, not on what a run writes. A declared camera set keeps every view, so the reservation grows with the pixels
+rendered: NavGPT-3's four 400x400 views need about 33 GB free.
 
 ```bash
 $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench vis runs/<run>
@@ -409,6 +446,8 @@ That writes one offline HTML page, `runs/<run>/vis.html`: the two taxonomy radar
 you can sort, filter and resize from its own headers, and a step-by-step replay of every episode that left a trace. The
 page needs no server, but it is not a single file — it references the camera frames where they sit in the run directory,
 which keeps a full-suite page around 6 MB instead of a gigabyte. Move the page and take `<episode-id>/frames/` with it.
+With a declared camera set the replay shows the `front` view (the first one when none is named `front`); the other
+views are kept beside it under `<episode-id>/frames/<view>/`.
 
 ## 📤 Submission
 

@@ -73,7 +73,8 @@ RESUME=1 RUN_DIR=<the same directory> MODEL_PATH=<...> bash scripts/eval_janusvl
 ```
 
 It is refused unless the model, benchmark, episode file, scene root, seed and simulator all match
-what wrote those scores — otherwise one success rate would be built out of two measurements.
+what wrote those scores — and, for a model that declares a camera set, that set too — otherwise one
+success rate would be built out of two measurements.
 
 ## Debug the wire without the simulator
 
@@ -83,7 +84,9 @@ $ISAACLAB_DIR/isaaclab.sh -p -m insight_bench check-policy --steps 8
 ```
 
 `check-policy` reports which waypoint of your plan was picked, the velocity it decodes to, and
-whether it reads as an arrival — what the runner would execute at each step. It defaults to
+whether it reads as an arrival — what the runner would execute at each step. When `/health`
+declares `cameras`, it sends a black frame for every declared view at its declared size, the way the
+runner will, so a policy that cannot take its own camera set fails here and not on a card. It defaults to
 `127.0.0.1:18081`; use `--policy-url` for another port. Missing `model_id` exits `1`. Keep the
 unauthenticated server on loopback.
 

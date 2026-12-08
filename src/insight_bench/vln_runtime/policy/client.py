@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -227,16 +228,37 @@ class LocalVlnPolicyClient:
         *,
         episode_id: str = "",
         frame_id: int = 0,
+        views: Mapping[str, Any] | None = None,
     ) -> PolicyResponse:
+        """Send one step's observation and read back the policy's answer.
+
+        *views* is the camera set a policy declared on ``/health``, by name and
+        in its declared order. When given, every view goes out in
+        ``images_jpeg_b64`` and ``image_jpeg_b64`` carries the primary one
+        (:func:`~insight_bench.vln_runtime.policy.cameras.primary_camera_name`),
+        encoded once; *rgb_frame* is that same primary frame. Without it the
+        request is the ``vln-http/1`` one, byte for byte.
+        """
         encode_t0 = time.monotonic()
-        image_jpeg_b64 = self._encode_rgb_jpeg_b64(rgb_frame)
+        images_jpeg_b64: dict[str, str] | None = None
+        if views:
+            from insight_bench.vln_runtime.policy.cameras import primary_camera_name
+
+            images_jpeg_b64 = {
+                name: self._encode_rgb_jpeg_b64(frame) for name, frame in views.items()
+            }
+            image_jpeg_b64 = images_jpeg_b64[primary_camera_name(list(images_jpeg_b64))]
+        else:
+            image_jpeg_b64 = self._encode_rgb_jpeg_b64(rgb_frame)
         encode_ms = (time.monotonic() - encode_t0) * 1000.0
-        payload = {
+        payload: dict[str, Any] = {
             "episode_id": episode_id,
             "frame_id": int(frame_id),
             "timestamp_ms": int(time.time() * 1000),
             "image_jpeg_b64": image_jpeg_b64,
         }
+        if images_jpeg_b64 is not None:
+            payload["images_jpeg_b64"] = images_jpeg_b64
         post_t0 = time.monotonic()
         response = self._session.post(
             f"{self.base_url}/act", json=payload, timeout=self.timeout_sec

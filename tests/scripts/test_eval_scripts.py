@@ -228,6 +228,17 @@ def test_a_baseline_that_loads_through_upstream_is_told_where_it_is(
     assert f"--opt upstream_repo={sandbox['UPSTREAM_REPO']}" in start
 
 
+def test_simplevln_puts_its_vllm_child_on_a_port_derived_from_port(
+    sandbox: dict[str, str],
+) -> None:
+    sandbox["PORT"] = "18100"
+    output = _dry_run("eval_simplevln.sh", sandbox)
+    start = next(line for line in output.splitlines() if "would start:" in line)
+
+    assert "--opt child_port=18103" in start
+    assert "also runs a child service on port 18103" in output
+
+
 def test_a_caller_can_still_override_the_upstream_option(sandbox: dict[str, str]) -> None:
     sandbox["POLICY_OPTS"] = "--opt upstream_repo=/somewhere/else"
     output = _dry_run("eval_navid.sh", sandbox)

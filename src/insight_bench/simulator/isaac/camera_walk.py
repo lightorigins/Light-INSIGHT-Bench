@@ -1,7 +1,9 @@
 """Isaac Lab free-camera backend for camera-walk benchmark tasks.
 
 A single free camera is teleported to kinematically integrated poses and
-rendered. Geometry awareness (terrain following and wall collision) comes from
+rendered -- or, when the policy declares a camera set, one camera per declared
+view, all posed from the same body pose with their own yaw offset and height.
+Geometry awareness (terrain following and wall collision) comes from
 :mod:`insight_bench.simulator.isaac.terrain_query`.
 
 Every Isaac / torch / Omniverse import lives inside a function body, so this
@@ -45,7 +47,7 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -59,6 +61,11 @@ from insight_bench.simulator.observation import (
     to_numpy,
 )
 from insight_bench.vln_runtime.motion.pose import CameraPose
+from insight_bench.vln_runtime.policy.cameras import (
+    CameraSpec,
+    parse_camera_set,
+    primary_camera_name,
+)
 from insight_bench.vln_runtime.suite.config import BenchmarkTaskConfig
 
 LogCallback = Callable[[str], None]
@@ -139,6 +146,30 @@ class CameraWalkSettings:
     # float frame then fails loudly rather than being guessed at. See
     # _capture_rgb for why guessing is not an option.
     rgb_float_range: RgbFloatRange | None = None
+    # A camera set the policy declared (``task_config.metadata["observation_cameras"]``):
+    # one camera per entry, each with its own size, field of view, height and
+    # yaw offset, all posed from the one body pose. Empty is the single camera
+    # above, built and posed exactly as before.
+    views: tuple[CameraSpec, ...] = ()
+
+    def for_view(self, view: CameraSpec) -> CameraWalkSettings:
+        """These settings with one view's size, field of view and height."""
+        return replace(
+            self,
+            camera_width=view.width,
+            camera_height_px=view.height,
+            camera_hfov_deg=view.hfov_deg,
+            camera_height_m=view.height_m,
+            views=(),
+        )
+
+    @property
+    def primary_view(self) -> CameraSpec | None:
+        """The view that stands in for the single camera, or ``None`` without a set."""
+        if not self.views:
+            return None
+        names = [view.name for view in self.views]
+        return self.views[names.index(primary_camera_name(names))]
 
     @classmethod
     def from_task_config(
@@ -176,6 +207,11 @@ class CameraWalkSettings:
             record_depth=bool(params.get("record_depth", False)),
             native_quat_order=native_quat_order,
             rgb_float_range=rgb_float_range,
+            views=(
+                parse_camera_set(task_config.metadata["observation_cameras"])
+                if task_config.metadata.get("observation_cameras")
+                else ()
+            ),
         )
 
 
@@ -688,6 +724,55 @@ def _create_camera(
     return camera_cls(cfg=camera_cfg)
 
 
+def view_prim_path(base_prim_path: str, view: CameraSpec, *, primary: bool) -> str:
+    """Where one view's camera lives: the suite's camera path for the primary, a sibling else."""
+    if primary:
+        return base_prim_path
+    parent = base_prim_path.rsplit("/", 1)[0]
+    return f"{parent}/{view.name}_camera"
+
+
+def _create_view_cameras(
+    settings: CameraWalkSettings,
+    sim_utils: Any,
+    camera_cls: Any,
+    camera_cfg_cls: Any,
+    *,
+    prim_path: str,
+) -> dict[str, Any]:
+    """One camera per declared view, in declared order, each at its own size and FOV.
+
+    Depth, when the suite records it, stays on the primary view: it is evidence
+    about the step, and one copy of it is what a single-camera run keeps.
+    """
+    primary = settings.primary_view
+    cameras: dict[str, Any] = {}
+    for view in settings.views:
+        is_primary = view is primary
+        view_settings = replace(
+            settings.for_view(view), record_depth=settings.record_depth and is_primary
+        )
+        cameras[view.name] = _create_camera(
+            view_settings,
+            sim_utils,
+            camera_cls,
+            camera_cfg_cls,
+            prim_path=view_prim_path(prim_path, view, primary=is_primary),
+        )
+    return cameras
+
+
+def _quat_mul_wxyz(a: Quat, b: Quat) -> Quat:
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (
+        aw * bw - ax * bx - ay * by - az * bz,
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+    )
+
+
 class CameraWalkEnv:
     """A single Isaac Lab free camera that executes poses and returns RGB frames."""
 
@@ -720,6 +805,9 @@ class CameraWalkEnv:
         self._torch: Any | None = None
         self.sim: Any | None = None
         self.camera: Any | None = None
+        # Every camera of a declared set, by view name; ``camera`` is the
+        # primary one among them. Empty on the single-camera rig.
+        self.view_cameras: dict[str, Any] = {}
         self.sync_loads_applied: bool = False
 
     # -- lifecycle ---------------------------------------------------------
@@ -765,13 +853,24 @@ class CameraWalkEnv:
         dome_cfg.func(DOME_LIGHT_PRIM_PATH, dome_cfg)
         if self.scene_extras is not None:
             self.scene_extras(self.task_config, sim_utils)
-        self.camera = _create_camera(
-            self.settings,
-            sim_utils,
-            Camera,
-            CameraCfg,
-            prim_path=_rgb_camera_prim_path(self.task_config),
-        )
+        primary = self.settings.primary_view
+        if primary is None:
+            self.camera = _create_camera(
+                self.settings,
+                sim_utils,
+                Camera,
+                CameraCfg,
+                prim_path=_rgb_camera_prim_path(self.task_config),
+            )
+        else:
+            self.view_cameras = _create_view_cameras(
+                self.settings,
+                sim_utils,
+                Camera,
+                CameraCfg,
+                prim_path=_rgb_camera_prim_path(self.task_config),
+            )
+            self.camera = self.view_cameras[primary.name]
         self.sim.reset()
         self._build_terrain_query()
 
@@ -786,6 +885,7 @@ class CameraWalkEnv:
 
         try:
             self.camera = None
+            self.view_cameras = {}
             _log("camera backend close: disabling the Isaac Lab stop callback")
             if hasattr(sim, "_disable_app_control_on_stop_handle"):
                 sim._disable_app_control_on_stop_handle = True
@@ -824,6 +924,7 @@ class CameraWalkEnv:
         finally:
             self.sim = None
             self.camera = None
+            self.view_cameras = {}
             self._terrain_query = None
             self._torch = None
 
@@ -987,7 +1088,21 @@ class CameraWalkEnv:
 
     def set_pose(self, pose: CameraPose) -> None:
         camera, torch = self._require_camera()
+        if self.view_cameras:
+            # Every view from the one body pose: its own lens height above the
+            # floor, its own yaw offset from the body heading (CCW positive, so
+            # a view at -90 deg looks to the body's right).
+            for view in self.settings.views:
+                self._pose_camera(
+                    self.view_cameras[view.name],
+                    torch,
+                    CameraPose(pose.x, pose.y, pose.z + view.height_m, pose.yaw + view.yaw_rad),
+                )
+            return
         render_pose = CameraPose(pose.x, pose.y, pose.z + self.settings.camera_height_m, pose.yaw)
+        self._pose_camera(camera, torch, render_pose)
+
+    def _pose_camera(self, camera: Any, torch: Any, render_pose: CameraPose) -> None:
         position = torch.tensor(
             [[render_pose.x, render_pose.y, render_pose.z]],
             dtype=torch.float32,
@@ -1007,6 +1122,11 @@ class CameraWalkEnv:
         frame: np.ndarray | None = None
         for _ in range(max(1, int(settle_steps))):
             self.sim.step()
+            # The other views render on the same step; their buffers are
+            # brought current here and read by capture_views().
+            for other in self.view_cameras.values():
+                if other is not camera:
+                    other.update(dt=self.sim.get_physics_dt())
             camera.update(dt=self.sim.get_physics_dt())
             frame = _capture_rgb(camera, float_range=self.settings.rgb_float_range)
         assert frame is not None
@@ -1015,6 +1135,22 @@ class CameraWalkEnv:
     def capture_rgb(self) -> np.ndarray:
         camera, _ = self._require_camera()
         return _capture_rgb(camera, float_range=self.settings.rgb_float_range)
+
+    def capture_views(self) -> dict[str, np.ndarray] | None:
+        """Every view of the declared camera set, in declared order; ``None`` without one.
+
+        Read from the buffers of the last step, the same step the primary frame
+        came from, so all views show the same moment from the same pose.
+        """
+        self._require_camera()
+        if not self.view_cameras:
+            return None
+        return {
+            view.name: _capture_rgb(
+                self.view_cameras[view.name], float_range=self.settings.rgb_float_range
+            )
+            for view in self.settings.views
+        }
 
     def capture_depth(self) -> np.ndarray | None:
         if self.camera is None:
@@ -1046,10 +1182,18 @@ class CameraWalkEnv:
             quat = quat_xyzw_to_wxyz(native)
         from insight_bench.simulator.observation import yaw_from_quat_wxyz
 
+        height_m = self.settings.camera_height_m
+        primary = self.settings.primary_view
+        if primary is not None:
+            # The primary view stands at its own height and yaw offset; the body
+            # pose is what is left after taking both back out.
+            height_m = primary.height_m
+            if primary.yaw_deg:
+                quat = _quat_mul_wxyz(quat, quat_wxyz_from_yaw(-primary.yaw_rad))
         pose = CameraPose(
             position[0],
             position[1],
-            position[2] - self.settings.camera_height_m,
+            position[2] - height_m,
             yaw_from_quat_wxyz(quat),
         )
         return pose, quat

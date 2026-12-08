@@ -612,6 +612,11 @@ class IsaacCameraWalkBackend(SimulatorBackend):
         self._frame_id += 1
         return env.step_and_capture(settle_steps=settle_steps)
 
+    def capture_views(self) -> dict[str, Any] | None:
+        """Every view of the policy's declared camera set, or ``None`` on the single camera."""
+        env, _ = self._require_scene()
+        return env.capture_views()
+
     def last_terrain_query(self) -> dict[str, bool]:
         """Forward the env's report of what the last ``resolve_motion`` did to the geometry."""
         env, _ = self._require_scene()

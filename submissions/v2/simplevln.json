@@ -1,6 +1,6 @@
 {
   "method": "SimpleVLN",
-  "adapter": "coming-soon",
+  "adapter": "policies/simplevln",
   "provenance": "published",
   "reference": "https://www.lightorigins.com/en/blog/lightnav-0.5",
   "metrics": {

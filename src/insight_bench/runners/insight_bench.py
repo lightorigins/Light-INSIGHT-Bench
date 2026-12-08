@@ -58,6 +58,11 @@ from insight_bench.runners._shared import (
 )
 from insight_bench.simulator.base import SimulatorNotAvailableError
 from insight_bench.vln_runtime.episodes.loader import load_episode_records
+from insight_bench.vln_runtime.policy.cameras import (
+    CAMERA_SET_PROTOCOL,
+    CameraSpec,
+    parse_camera_set,
+)
 
 if TYPE_CHECKING:
     from insight_bench.simulator.isaac.backend import IsaacCameraWalkBackend
@@ -135,6 +140,22 @@ def insight_bench_runner(
     episode_results: list[EpisodeRunResult] = []
     try:
         adapter_descriptor = _policy_descriptor(manifest, policy, policy_url)
+        cameras = _declared_cameras(adapter_descriptor)
+        if cameras:
+            # The policy's camera set replaces the suite's single forward camera
+            # for every scene of this run; the simulator builds one camera per
+            # entry from it, and the rollout records it in every trace.
+            from dataclasses import replace
+
+            task_config = replace(
+                task_config,
+                metadata={
+                    **task_config.metadata,
+                    "observation_cameras": [camera.to_dict() for camera in cameras],
+                },
+            )
+            if vis is not None:
+                vis.use_cameras(cameras)
         if resolved_context.max_episodes is not None:
             adapter_descriptor = _label_episode_subset(adapter_descriptor, manifest, len(episodes))
         if resolved_context.shard is not None:
@@ -220,14 +241,18 @@ def _resume_key(
 ) -> dict[str, Any]:
     """What has to match for episodes from an earlier run to be reusable.
 
-    The model, the benchmark, the exact episode bytes, the scene root, the seed
-    and the simulator line. Resuming across a change in any of them would build
-    one success rate out of two different measurements, which is worse than
-    losing the run: the number would look ordinary.
+    The model, the benchmark, the exact episode bytes, the scene root, the seed,
+    the simulator line, and -- when the policy declared one -- the camera set it
+    was shown. Resuming across a change in any of them would build one success
+    rate out of two different measurements, which is worse than losing the run:
+    the number would look ordinary. The camera set is absent for the suite's own
+    single camera, so a key written before camera sets existed still matches.
     """
+    cameras = _declared_cameras(adapter_descriptor)
     return {
         "backend": context.sim_backend or "",
         "benchmark": manifest.coordinate,
+        **({"cameras": [camera.to_dict() for camera in cameras]} if cameras else {}),
         "dataset_sha256": manifest.dataset.sha256 or "",
         "model_id": adapter_descriptor.model_id,
         "runner": RUNNER_ID,
@@ -270,7 +295,9 @@ def _resumable_results(
             f"{artifact_dir}, and there is none. Drop --resume to start this run."
         )
     if stored != key:
-        differing = sorted(name for name in key if stored.get(name) != key[name])
+        differing = sorted(
+            name for name in set(key) | set(stored) if stored.get(name) != key.get(name)
+        )
         raise RunnerError(
             f"{manifest.coordinate}: refusing to resume a run configured differently -- "
             f"{', '.join(differing)} changed. Resuming would average two measurements "
@@ -510,12 +537,34 @@ def _policy_descriptor(
             "policy_child_alive",
         }
     }
+    metadata: dict[str, Any] = {"policy_protocol": "vln-http/1", **reported}
+    # A declared camera set is the run's observation configuration, so it is
+    # validated here and recorded in normalised form -- in the descriptor, and
+    # through it in the run id and fingerprint. A server that declares none is
+    # described exactly as before.
+    if "cameras" in health:
+        try:
+            cameras = parse_camera_set(health["cameras"])
+        except ValueError as exc:
+            raise RunnerError(
+                f"{manifest.coordinate}: the policy server's /health declares an unusable "
+                f"camera set: {exc}"
+            ) from exc
+        metadata["policy_protocol"] = CAMERA_SET_PROTOCOL
+        metadata["cameras"] = [camera.to_dict() for camera in cameras]
     return AdapterDescriptor(
         adapter_id="vln-http-policy",
         model_id=model_id,
         deterministic=False,
-        metadata={"policy_protocol": "vln-http/1", **reported},
+        metadata=metadata,
     )
+
+
+def _declared_cameras(descriptor: AdapterDescriptor) -> tuple[CameraSpec, ...]:
+    """The camera set this run's policy declared, or ``()`` for the suite's own camera."""
+    if descriptor.metadata.get("policy_protocol") != CAMERA_SET_PROTOCOL:
+        return ()
+    return parse_camera_set(descriptor.metadata["cameras"])
 
 
 def _label_episode_subset(

@@ -524,3 +524,132 @@ def test_health_is_false_when_asking_the_policy_raises() -> None:
 def test_a_policy_that_says_nothing_is_healthy_by_default() -> None:
     with serving(FakePolicy(script=[])) as client:
         assert client.health()["healthy"] is True
+
+
+# ---------------------------------------------------------------------------------
+# a declared camera set (wire vln-http/1.1)
+# ---------------------------------------------------------------------------------
+
+FOUR = [
+    {"name": name, "width": 64, "height": 48, "hfov_deg": 120, "height_m": 1.25, "yaw_deg": yaw}
+    for name, yaw in (("front", 0), ("right", -90), ("back", 180), ("left", 90))
+]
+SHADE = {"front": 40, "right": 90, "back": 140, "left": 190}
+
+
+class MultiViewPolicy(FakePolicy):
+    """A FakePolicy that declares a camera set and records the views it was given."""
+
+    defaults: ClassVar[dict[str, Any]] = {"script": None, "camera_set": None}
+
+    def __init__(self, model_path: str = "/fake/ckpt", **options: Any):
+        super().__init__(model_path, **options)
+        self.views_seen: list[dict[str, Any]] = []
+        self.observed_views: list[dict[str, Any]] = []
+
+    def cameras(self) -> list[dict[str, Any]] | None:
+        return self.options["camera_set"]
+
+    def act(self, rgb: Any, views: dict[str, Any] | None = None) -> Step:
+        self.views_seen.append(dict(views or {}))
+        return super().act(rgb)
+
+    def observe(self, rgb: Any, views: dict[str, Any] | None = None) -> None:
+        self.observed_views.append(dict(views or {}))
+        super().observe(rgb)
+
+
+def _views(cameras: list[dict[str, Any]]) -> dict[str, np.ndarray]:
+    return {
+        camera["name"]: np.full(
+            (camera["height"], camera["width"], 3), SHADE[camera["name"]], np.uint8
+        )
+        for camera in cameras
+    }
+
+
+def _act_payload(views: dict[str, np.ndarray], *, frame_id: int = 0) -> dict[str, Any]:
+    images = {name: jpeg_b64(frame) for name, frame in views.items()}
+    return {
+        "episode_id": "ep-1",
+        "frame_id": frame_id,
+        "timestamp_ms": 0,
+        "image_jpeg_b64": images.get("front") or next(iter(images.values())),
+        "images_jpeg_b64": images,
+    }
+
+
+def _shade(frame: Any) -> int:
+    return int(np.asarray(frame).mean().round())
+
+
+def test_a_policy_that_declares_nothing_publishes_no_cameras():
+    with served() as (client, policy):
+        health = client.health()
+        client.reset("go")
+        # A runner that sends views anyway is answered from the single frame.
+        response = client.act_raw(_act_payload(_views(FOUR)))
+    assert "cameras" not in health
+    assert response["success"] is True
+    assert _shade(policy.acted[0]) == SHADE["front"]
+
+
+def test_a_declared_camera_set_is_published_on_health():
+    policy = MultiViewPolicy(camera_set=FOUR)
+    with serving(policy) as client:
+        health = client.health()
+    assert health["cameras"] == FOUR
+
+
+def test_every_declared_view_reaches_the_policy_by_name_in_declared_order():
+    policy = MultiViewPolicy(
+        camera_set=FOUR,
+        script=[Step.primitives(["forward", "forward"]), Step.stop()],
+        queue_feed_frames=True,
+    )
+    # The request lists the views in some other order; the policy gets its own.
+    shuffled = {name: _views(FOUR)[name] for name in ("left", "back", "front", "right")}
+    with serving(policy) as client:
+        client.reset("go")
+        first = client.act_raw(_act_payload(shuffled, frame_id=0))
+        client.act_raw(_act_payload(shuffled, frame_id=1))  # a queued step: observe()
+
+    assert first["success"] is True
+    (views,) = policy.views_seen
+    assert list(views) == ["front", "right", "back", "left"]
+    assert {name: _shade(frame) for name, frame in views.items()} == SHADE
+    # rgb is the front view.
+    assert _shade(policy.acted[0]) == SHADE["front"]
+    assert list(policy.observed_views[0]) == ["front", "right", "back", "left"]
+    assert _shade(policy.observed[0]) == SHADE["front"]
+
+
+def test_a_set_without_front_hands_the_first_view_as_rgb():
+    two = [FOUR[3], FOUR[1]]  # left, right
+    policy = MultiViewPolicy(camera_set=two, script=[Step.stop()])
+    with serving(policy) as client:
+        client.reset("go")
+        client.act_raw(_act_payload(_views(two)))
+    assert _shade(policy.acted[0]) == SHADE["left"]
+    assert list(policy.views_seen[0]) == ["left", "right"]
+
+
+def test_a_request_missing_a_declared_view_is_refused_with_the_reason():
+    policy = MultiViewPolicy(camera_set=FOUR, script=[Step.stop()])
+    with serving(policy) as client:
+        client.reset("go")
+        # What a vln-http/1 runner sends: one frame and no views.
+        response = client.act()
+    assert response["success"] is False
+    assert "missing ['right', 'back', 'left']" in response["error"]
+    assert "images_jpeg_b64" in response["error"]
+    assert policy.views_seen == []
+
+
+def test_a_one_camera_set_works_from_the_single_frame():
+    policy = MultiViewPolicy(camera_set=[FOUR[0]], script=[Step.stop()])
+    with serving(policy) as client:
+        client.reset("go")
+        response = client.act(np.full((48, 64, 3), 40, np.uint8))
+    assert response["success"] is True
+    assert list(policy.views_seen[0]) == ["front"]

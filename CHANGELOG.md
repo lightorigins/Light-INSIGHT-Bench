@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### A policy may declare its own camera set
+
+`Policy.cameras()` returns `None` by default, and a policy that keeps it gets exactly what it
+got before: one 480x270 frame at 120° HFOV from 1.0 m, the same `/act` payload, the same run
+id, fingerprint, result and trace bytes. A policy that returns a list declares one view per
+entry -- `name`, `width`, `height`, `hfov_deg`, `height_m`, `yaw_deg`, all required, yaw
+counter-clockwise from the body heading (`front` 0, `left` 90, `right` -90, `back` 180) --
+and `/health` publishes it as `cameras`. The runner then renders every view from the same pose
+on every step and sends them by name in a new `/act` field, `images_jpeg_b64`, beside the
+unchanged `image_jpeg_b64` (the `front` view, or the first). The policy is called as
+`act(rgb, views=...)`.
+
+This is wire `vln-http/1.1`; it adds fields and changes none, and the frozen v1 schemas are
+untouched. A run whose policy declares a set records `vln-http/1.1` and the normalized set in
+its adapter descriptor, so the set is part of the run id and fingerprint, and of the resume
+key -- a resumed run with a different set is refused. Each trace records the set as
+`observation_cameras`. With `--vis` the front view stays at `frames/` where the report page
+reads it and every other view goes to `frames/<view>/`; the free-space check scales with the
+pixels rendered (about 33 GB for four 400x400 views on the full split). `check-policy` sends
+every declared view. A set the simulator cannot render exactly is refused before the first
+episode.
+
+Scores do not depend on the set: success is still judged on the body heading with the 120°
+field of view.
+
+### NavGPT-3, on its four native views
+
+`policies/navgpt3`, `scripts/eval_navgpt3.sh` and `scripts/setup_navgpt3_env.sh` evaluate the
+VLA of [NavGPT-3](https://github.com/metacognitionai/NavGPT-3) (weights
+`Metacognition-AI/NavGPT3-8B`, AGPL-3.0) from its own environment, without its planner. The
+upstream agent runs unmodified on its native camera layout -- `front`, `right`, `back`, `left`,
+each 400x400 at 120° HFOV from 1.25 m, declared as the policy's camera set -- and answers eight
+cumulative poses per frame; the second one is executed. It has no stop token, so an episode stops on
+the second answer in a row whose last pose moves less than 0.25 m and turns less than 30°.
+
+One change to the upstream agent: its `precompute` frame cache patchified every new frame at
+every token budget it could ever be given. A new frame now starts empty and each budget is
+patchified the first time a sample reads it, by the same upstream call, so the model inputs are
+the same and the work per step is bounded by what the step samples.
+
+The camera layout is the `cameras` option, in NavGPT-3's order, defaulting to
+`front,right,back,left`. `--opt cameras=front` declares no camera set and runs the agent in its
+single-front-view mode on the benchmark's own front camera, as earlier builds of this policy did.
+
 ### A start pose that misses the floor no longer costs the whole episode
 
 The start pose was snapped to the floor with the same window a mid-episode step
@@ -50,6 +94,20 @@ success rate is not comparable with a v1 one.
 
 `insight-bench-v1@1.0.0` stays registered with its bytes unchanged: pass it by name to
 reproduce a v1 number. `guides/scenes.md` now lists the 208 scenes of v2.
+
+### SimpleVLN
+
+`policies/simplevln`, `scripts/eval_simplevln.sh` and `scripts/setup_simplevln_env.sh`
+evaluate [SimpleVLN](https://github.com/simplevln/SimpleVLN) (default weights
+`honglyhly/SimpleVLN_Qwen35_9B_RL`) from its own Python 3.11 / vLLM 0.18.0 virtualenv. The
+policy keeps upstream's agent at 89b72a5: 8 uniformly sampled history frames plus the
+current one, the reply's first two sub-actions expanded into at most 3 primitives each
+(0.25 m forward, 15° turn, stop), and one primitive per decision. The weights are served by
+a `vllm serve` child on `PORT+3`, which the policy stops on close. Upstream's rotation early
+stop reads the ground-truth distance and is not used.
+
+The v2 leaderboard row for SimpleVLN now links `policies/simplevln` as its adapter; its published
+numbers are unchanged.
 
 ### LightNav-0.5
 

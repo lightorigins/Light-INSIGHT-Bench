@@ -326,6 +326,32 @@ class Policy:
         expected to run inference -- append the frame to history and return.
         """
 
+    def cameras(self) -> list[dict[str, Any]] | None:
+        """The camera set this policy wants to see, or ``None`` for the rig's forward camera.
+
+        ``None`` -- the default -- is the benchmark's own observation: one
+        480x270 frame at 120 deg HFOV from 1.0 m, and ``act(rgb)`` exactly as
+        documented above. A list declares one rendered view per entry, all from
+        the same pose on the same step, and is published on ``/health`` as
+        ``cameras``::
+
+            [{"name": "front", "width": 400, "height": 400,
+              "hfov_deg": 120, "height_m": 1.25, "yaw_deg": 0},
+             {"name": "right", ..., "yaw_deg": -90}, ...]
+
+        ``yaw_deg`` is relative to the body heading and counter-clockwise
+        positive, like every yaw here: 90 looks left, -90 right, 180 behind.
+        ``height_m`` is the lens height above the floor. Every field is
+        required; the benchmark refuses a set it cannot render exactly.
+
+        A policy that declares a set is called as ``act(rgb, views=...)`` (and
+        ``observe(rgb, views=...)``): ``views`` maps every declared name to its
+        HWC uint8 frame, in declared order, and ``rgb`` is the ``front`` view,
+        or the first one when none is named ``front``. Results of such a run
+        record the camera set, so they are never mixed with single-camera ones.
+        """
+        return None
+
     def describe(self) -> dict[str, Any]:
         """Extra ``/health`` metadata: configuration, not counters.
 

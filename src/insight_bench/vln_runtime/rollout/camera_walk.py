@@ -108,9 +108,16 @@ class CameraWalkBackend(Protocol):
         """Advance the simulator and return the current RGB frame."""
         ...
 
+    # capture_views() is read through getattr, like last_start_snap(): a backend
+    # rendering one camera does not have it, and returns the primary frame alone.
+
 
 class PolicyDriver(Protocol):
-    """The four-call policy surface. ``LocalVlnPolicyClient`` satisfies it."""
+    """The four-call policy surface. ``LocalVlnPolicyClient`` satisfies it.
+
+    ``act`` is passed ``views=`` only when the backend rendered a camera set, so
+    a driver written for one frame keeps the signature it has.
+    """
 
     def reset(
         self, instruction: str, *, episode_id: str, first_frame_rgb: Any | None
@@ -264,6 +271,7 @@ def run_camera_walk_episode(
     )
     if blank_frame_note is not None and log is not None:
         log(f"[{episode.episode_id}] {blank_frame_note}")
+    views = capture_views(env)
     initial_reading = _pose_reading(capture_step_observation(env), commanded=commanded_start)
     pose = initial_reading.pose
 
@@ -299,8 +307,14 @@ def run_camera_walk_episode(
     try:
         for step in range(options.num_steps):
             frame_path = None if frame_sink is None else frame_sink(episode.episode_id, step, frame)
+            view_frame_paths = _persist_views(frame_sink, episode.episode_id, step, views)
             act_started = time.monotonic()
-            response = policy.act(frame, episode_id=episode.episode_id, frame_id=step)
+            response = policy.act(
+                frame,
+                episode_id=episode.episode_id,
+                frame_id=step,
+                **({} if views is None else {"views": views}),
+            )
             client_step_ms = (time.monotonic() - act_started) * 1000.0
 
             if is_policy_stop_response(response):
@@ -310,6 +324,7 @@ def run_camera_walk_episode(
                 executed_delta = _zero_waypoint_delta()
                 next_pose = pose
                 next_frame = frame
+                next_views = views
                 waypoint_execution: dict[str, Any] = {"mode": "policy_stop"}
             else:
                 waypoint_index, selected_waypoint = waypoint_from_policy_response(
@@ -350,6 +365,7 @@ def run_camera_walk_episode(
                 }
                 env.set_pose(next_pose)
                 next_frame = env.step_and_capture(settle_steps=options.render_settle_steps)
+                next_views = capture_views(env)
 
             # Exactly one capture per step, on both branches, and before anything reads
             # a pose. `next_pose` is what the camera was asked for; `reading.pose` is
@@ -421,7 +437,10 @@ def run_camera_walk_episode(
                     "termination": termination,
                     "subtask_status": subtask_status,
                     "events": events,
-                    "observation": _observation_summary(observation, next_frame),
+                    "observation": {
+                        **_observation_summary(observation, next_frame),
+                        **_views_summary(next_views),
+                    },
                     "metadata": {
                         **_terrain_metadata(env),
                         **_pose_metadata(reading, commanded=next_pose),
@@ -430,6 +449,7 @@ def run_camera_walk_episode(
                     # builder defaults the field to "", so a run without
                     # `--vis` keeps producing exactly the bytes it did before.
                     **({} if frame_path is None else {"frame_path": frame_path}),
+                    **({"view_frame_paths": view_frame_paths} if view_frame_paths else {}),
                 }
             )
 
@@ -438,6 +458,7 @@ def run_camera_walk_episode(
             # with nothing recording that they had.
             pose = reading.pose
             frame = next_frame
+            views = next_views
             if termination["done"]:
                 break
     finally:
@@ -472,6 +493,13 @@ def run_camera_walk_episode(
             # Present only when the first frame had nothing in it, so a reader
             # can tell one bad start pose from a scene that never loaded.
             **({"first_frame_warning": blank_frame_note} if blank_frame_note else {}),
+            # The camera set the policy declared and was shown, when it declared
+            # one; absent for the suite's own single forward camera.
+            **(
+                {"observation_cameras": task_config.metadata["observation_cameras"]}
+                if task_config.metadata.get("observation_cameras")
+                else {}
+            ),
         },
         # Step 0 is the pre-action pose and has no step record to carry provenance
         # in, so it is passed separately. Without it, step 0 was the single step in
@@ -653,6 +681,57 @@ def capture_step_observation(env: CameraWalkBackend) -> Observation | None:
             "readback is not something to substitute a command for"
         )
     return observation
+
+
+def capture_views(env: CameraWalkBackend) -> dict[str, Any] | None:
+    """Every view of a declared camera set, by name and in declared order, or ``None``.
+
+    ``None`` is the single-camera rig: a backend with no ``capture_views``, or
+    one that was opened without a camera set. The primary view is among the
+    views; the rollout's ``frame`` is that same frame.
+    """
+    capture = getattr(env, "capture_views", None)
+    if not callable(capture):
+        return None
+    views = capture()
+    return dict(views) if views else None
+
+
+def _persist_views(
+    frame_sink: FrameSink | None, episode_id: str, step: int, views: dict[str, Any] | None
+) -> dict[str, str]:
+    """Persist the non-primary views beside the primary frame; their paths, by name.
+
+    The primary view is the frame the sink is already handed, at the path a
+    single-camera run uses, so a replay page that knows nothing of views still
+    shows the forward camera. A sink without ``write_view`` keeps the primary.
+    """
+    write_view = getattr(frame_sink, "write_view", None)
+    if views is None or not callable(write_view):
+        return {}
+    from insight_bench.vln_runtime.policy.cameras import primary_camera_name
+
+    primary = primary_camera_name(list(views))
+    paths: dict[str, str] = {}
+    for name, view in views.items():
+        if name == primary:
+            continue
+        path = write_view(episode_id, step, name, view)
+        if path:
+            paths[name] = path
+    return paths
+
+
+def _views_summary(views: dict[str, Any] | None) -> dict[str, Any]:
+    """Shape and dtype of every view a step rendered, read off the arrays."""
+    if views is None:
+        return {}
+    return {
+        "views": {
+            name: {"dtype": str(np.asarray(view).dtype), "shape": list(np.asarray(view).shape)}
+            for name, view in views.items()
+        }
+    }
 
 
 def _pose_reading(observation: Observation | None, *, commanded: CameraPose) -> _PoseReading:

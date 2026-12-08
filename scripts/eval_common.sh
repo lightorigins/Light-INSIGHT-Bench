@@ -81,9 +81,10 @@ insight_bench_main() {
     # not see the one that actually collided: a leaked child kept the constant,
     # and the next run's child died on it after loading four checkpoint shards.
     # Deriving it from PORT makes PORT do what the docs promise for this model
-    # too, and EXTRA_PORTS puts it under the same pre-flight check.
+    # too, and EXTRA_PORTS puts it under the same pre-flight check. SimpleVLN's
+    # vLLM child is the same arrangement.
     case "$POLICY" in
-        embodied_navigator)
+        embodied_navigator | simplevln)
             CHILD_PORT="${CHILD_PORT:-$((PORT + 3))}"
             EXTRA_PORTS="${EXTRA_PORTS:-} $CHILD_PORT"
             POLICY_OPTS="--opt child_port=$CHILD_PORT $POLICY_OPTS"

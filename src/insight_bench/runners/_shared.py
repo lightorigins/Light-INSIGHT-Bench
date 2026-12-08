@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from insight_bench.runner import RunContext
     from insight_bench.simulator.base import SimBackendDescriptor
     from insight_bench.vln_runtime.episodes import EpisodeSpec
+    from insight_bench.vln_runtime.policy.cameras import CameraSpec
     from insight_bench.vln_runtime.scoring import EpisodeScore, ScoreManager
     from insight_bench.vln_runtime.suite.config import BenchmarkTaskConfig
     from insight_bench.vln_runtime.traces.frames import JpegFrameSink
@@ -124,6 +125,10 @@ def episode_passed(score: EpisodeScore) -> bool:
 # pre-run refusal is made of.
 VIS_FRAME_BYTES = 49_152
 
+# The pixel count VIS_FRAME_BYTES was measured at. A declared camera view is
+# reserved that many bytes per this many pixels, and never less than one frame.
+VIS_RIG_PIXELS = 480 * 270
+
 # Reserved per rollout step for the trace written beside the frames. Measured
 # on four real smoke-run traces at 2,427-2,534 bytes/step. Reserved per *step*
 # rather than per frame because the trace records every step whatever the frame
@@ -178,6 +183,44 @@ class VisSession:
     camera_hfov_deg: float | None = None
     sidecars_failed: int = 0
     first_sidecar_failure: str = ""
+    num_steps: int = 0
+    #: The view names of a declared camera set, in declared order; empty on
+    #: the suite's single camera.
+    views: tuple[str, ...] = ()
+
+    def use_cameras(self, cameras: Sequence[CameraSpec]) -> None:
+        """Re-size and re-describe the frames for a policy's declared camera set.
+
+        Known only once ``/health`` has been read, which is after the session
+        opened; still before episode 1, so a disk too small for every view is
+        refused while the run has cost nothing. Each view is reserved as many
+        rig frames as its pixel count is a multiple of the rig's (never fewer
+        than one), since JPEG size follows the pixel count.
+        """
+        from insight_bench.runner import RunnerError
+        from insight_bench.vln_runtime.policy.cameras import primary_camera_name
+
+        names = [camera.name for camera in cameras]
+        primary = cameras[names.index(primary_camera_name(names))]
+        frames_per_step = sum(
+            max(1.0, camera.width * camera.height / VIS_RIG_PIXELS) for camera in cameras
+        )
+        required = vis_required_bytes(
+            episode_count=self.episode_count,
+            num_steps=self.num_steps,
+            max_frames_per_episode=self.max_frames_per_episode,
+            frames_per_step=frames_per_step,
+        )
+        free = shutil.disk_usage(self.artifact_dir).free
+        if free < required:
+            raise RunnerError(
+                f"--vis needs about {required / 2**20:.0f} MiB for the {len(cameras)} camera views "
+                f"the policy declared, and {self.artifact_dir} has {free / 2**20:.0f} MiB free. "
+                "Free space, point --artifact-dir at a larger disk, or drop --vis."
+            )
+        self.camera_hfov_deg = primary.hfov_deg
+        self.views = tuple(names)
+        self.write_manifest()
 
     def write_episode(self, episode: EpisodeSpec) -> None:
         """Write ``<episode_id>/episode.json``: what the page needs, and nothing else.
@@ -264,7 +307,13 @@ class VisSession:
                 "camera": (
                     {}
                     if self.camera_hfov_deg is None
-                    else {"camera_hfov_deg": self.camera_hfov_deg}
+                    else {
+                        "camera_hfov_deg": self.camera_hfov_deg,
+                        # A declared camera set: the primary view is at the
+                        # frame_path below, every other one at
+                        # <episode_id>/frames/<view>/step_NNNN.jpg.
+                        **({"views": list(self.views)} if self.views else {}),
+                    }
                 ),
                 "frame_path": (
                     "<episode_id>/frames/step_NNNN.jpg, where NNNN is the trace step whose "
@@ -293,7 +342,13 @@ def vis_camera_hfov_deg(task_config: BenchmarkTaskConfig) -> float | None:
     return None
 
 
-def vis_required_bytes(*, episode_count: int, num_steps: int, max_frames_per_episode: int) -> int:
+def vis_required_bytes(
+    *,
+    episode_count: int,
+    num_steps: int,
+    max_frames_per_episode: int,
+    frames_per_step: float = 1.0,
+) -> int:
     """Free space ``--vis`` insists on before it starts: frames, traces, headroom.
 
     Counts are exact -- the stride caps every episode at
@@ -307,7 +362,10 @@ def vis_required_bytes(*, episode_count: int, num_steps: int, max_frames_per_epi
     """
     frames = max(0, episode_count) * min(max(0, num_steps), max(0, max_frames_per_episode))
     steps = max(0, episode_count) * max(0, num_steps)
-    return int((frames * VIS_FRAME_BYTES + steps * VIS_TRACE_BYTES_PER_STEP) * VIS_DISK_HEADROOM)
+    return int(
+        (frames * frames_per_step * VIS_FRAME_BYTES + steps * VIS_TRACE_BYTES_PER_STEP)
+        * VIS_DISK_HEADROOM
+    )
 
 
 def open_vis_session(
@@ -368,6 +426,7 @@ def open_vis_session(
         episode_count=episode_count,
         max_frames_per_episode=max_frames,
         camera_hfov_deg=vis_camera_hfov_deg(task_config),
+        num_steps=num_steps,
     )
     session.write_manifest()
     return session

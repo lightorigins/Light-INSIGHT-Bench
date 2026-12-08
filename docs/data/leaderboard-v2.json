@@ -84,7 +84,7 @@
     {
       "method": "SimpleVLN",
       "code": null,
-      "adapter": "coming-soon",
+      "adapter": "policies/simplevln",
       "weights": null,
       "torch": null,
       "python": null,
@@ -112,7 +112,7 @@
     {
       "method": "NavGPT-3 (four views)",
       "code": null,
-      "adapter": "coming-soon",
+      "adapter": "policies/navgpt3",
       "weights": null,
       "torch": null,
       "python": null,
